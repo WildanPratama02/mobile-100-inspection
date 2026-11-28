@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.11 — 28 Nov 2026 (ADR-026): adidas CTQ / FTW defect catalogue and area buttons (FR-07, AC-07.1), Super Admin with full master editing and layered delete (FR-14, AC-14.2, AC-14.5–14.8), catalogue import format, glossary. 0.10 — 19 Nov 2026 (ADR-024): admins correct a submitted PO as a new revision with a reason (FR-17, BR-07, AC-14.4); the PSI sees the correction on the tablet and exports use it (AC-12.5). 0.9.3 — 10 Nov 2026 (ADR-023): PSI lv.2 sets the NO DEFECT total with the number pad from the history row (FR-06, FR-08, FR-09, AC-09.3, BR-01); defect photo from the camera or the gallery (FR-10, AC-10.7). 0.9.2 — 10 Nov 2026: Home button ADD DEFECT renamed INSPECTION; UNDO repeats through the latest NO DEFECT taps (FR-08); NO DEFECT row in the history (FR-09). 0.9.1 — 10 Nov 2026: exports from the sealed submission, enabled after SUBMIT PO (FR-12, AC-12.1–12.4); HAPUS DATA DEFECT (AC-04.3). 0.9 — 30 Oct 2026 (ADR-022): ALL DEFECT and photos per defect, INSPECTION REWORK QTY, REWORK AND APPROVED (FR-16, BR-11), END INSPECTION requires a finding, template exports. v0.8 — 29 Oct 2026 (ADR-021): PSI lv.2 counts Qty Inspection with NO DEFECT and END INSPECTION again (A-Grade = NO DEFECT, upper limit); PSI lv.1 keeps FR-15; tablet data per factory and cell (AC-02.4); exports without Foto column and defect list (FR-12). v0.7 — Qty Inspection entered by the PSI, NO DEFECT removed, Qty A-Grade = Qty Inspection − Qty Defect (ADR-019 as revised 28 Oct 2026; FR-15, BR-01, BR-02, BR-10). v0.6: backend moved to PostgreSQL + photo store; admin screens added (ADR-018) |
+| Version | 0.12 — 28 Nov 2026 (ADR-027): soiling area of contamination and over-cement findings (FR-07.7, AC-07.5–07.7). 0.11 — 28 Nov 2026 (ADR-026): adidas CTQ / FTW defect catalogue and area buttons (FR-07, AC-07.1), Super Admin with full master editing and layered delete (FR-14, AC-14.2, AC-14.5–14.8), catalogue import format, glossary. 0.10 — 19 Nov 2026 (ADR-024): admins correct a submitted PO as a new revision with a reason (FR-17, BR-07, AC-14.4); the PSI sees the correction on the tablet and exports use it (AC-12.5). 0.9.3 — 10 Nov 2026 (ADR-023): PSI lv.2 sets the NO DEFECT total with the number pad from the history row (FR-06, FR-08, FR-09, AC-09.3, BR-01); defect photo from the camera or the gallery (FR-10, AC-10.7). 0.9.2 — 10 Nov 2026: Home button ADD DEFECT renamed INSPECTION; UNDO repeats through the latest NO DEFECT taps (FR-08); NO DEFECT row in the history (FR-09). 0.9.1 — 10 Nov 2026: exports from the sealed submission, enabled after SUBMIT PO (FR-12, AC-12.1–12.4); HAPUS DATA DEFECT (AC-04.3). 0.9 — 30 Oct 2026 (ADR-022): ALL DEFECT and photos per defect, INSPECTION REWORK QTY, REWORK AND APPROVED (FR-16, BR-11), END INSPECTION requires a finding, template exports. v0.8 — 29 Oct 2026 (ADR-021): PSI lv.2 counts Qty Inspection with NO DEFECT and END INSPECTION again (A-Grade = NO DEFECT, upper limit); PSI lv.1 keeps FR-15; tablet data per factory and cell (AC-02.4); exports without Foto column and defect list (FR-12). v0.7 — Qty Inspection entered by the PSI, NO DEFECT removed, Qty A-Grade = Qty Inspection − Qty Defect (ADR-019 as revised 28 Oct 2026; FR-15, BR-01, BR-02, BR-10). v0.6: backend moved to PostgreSQL + photo store; admin screens added (ADR-018) |
 | Date | 30 Oct 2026 |
 | Owner | QIP Digital Team, PT Parkland World Indonesia |
 | Related | [00 Document Map](00-document-map.md), [07 Decision Log](07-decision-log.md), clickable prototype "Mobile 100% Inspection" v3 |
@@ -222,6 +222,12 @@ The defect screen has REWORK and B-GRADE buttons (and NO DEFECT for PSI lv.2, AD
 - AC-07.2 Each tap gives visible feedback within 100 ms (row highlight and a short "+1 Defect" or "+1 Defect dan B-Grade" message) and a short vibration where supported.
 - AC-07.3 The defect row shows how many times it was tapped in the active inspection.
 - AC-07.4 Two defects with the same name (for example 200.01 and 200.02) are always told apart by their description and FTW code, on the list, in the history, in ALL DEFECT and in the exports.
+
+7. **Soiling area** (ADR-027): tapping a contamination or over-cement defect (CTQ 51.4 / 51.5) whose sub-area has a soiling list opens a modal of soiling areas (for example TOE CAP, VAMP, HEEL for UPPER APPEARANCE). The PSI must choose one; BATAL records nothing. The same defect on two soiling areas is two findings. A defect without a soiling list is recorded at once.
+
+- AC-07.5 The soiling areas offered depend on the sub-area and the CTQ: "contamination only" areas (for example COLLAR OUT, CAPSOLE) are not offered for over cement.
+- AC-07.6 The history, ALL DEFECT and both exports show the soiling area next to the defect; the defect keeps one photo for all its soiling areas.
+- AC-07.7 A tablet of an older version, or a session recorded before a soiling list existed, still submits its findings without a soiling area.
 
 ### FR-08 BACK, HOME and UNDO (M)
 
@@ -461,6 +467,7 @@ Master data (`psi_users`, `factories`, `cells`, `pos`, `defects`, `areas`, `sub_
 | Archive | The "delete" of a master row that submissions use: hidden from tablets and lists, kept for history, restorable (ADR-026) |
 | Super Admin | Admin role with full master editing, delete and restore (ADR-026) |
 | Legacy map | Link from each old defect D### to one FTW defect, for reports over old and new submissions (ADR-026) |
+| Soiling area | Where on the shoe a contamination or over-cement defect was found (TOE CAP, SIDE WALL, …), chosen in a modal; master data per sub-area and CTQ (ADR-027) |
 | Outbox | Sealed sessions waiting on the tablet to be sent |
 | Admin | Person who maintains master data and reads submissions, through the admin web app |
 | Photo store | Where the JPEG photos are kept; the database holds only their keys |

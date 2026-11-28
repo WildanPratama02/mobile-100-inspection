@@ -29,6 +29,7 @@ Each entry records one decision: the situation, what was decided, and what it co
 | 023 | PSI lv.2 sets the NO DEFECT total with the number pad on the Defect screen; defect photos from the camera or the gallery (amends 021, 022) | Accepted | 10 Nov 2026 |
 | 024 | Admins correct a submitted PO as a new revision; the original stays; the PSI sees the correction on the tablet (amends 018 decision 6, BR-07, AC-14.4) | Accepted | 19 Nov 2026 |
 | 025 | Production server is Linux (CentOS Stream 10, Nginx, systemd); Windows server and Caddy superseded (amends 015, 016) | Accepted | 26 Nov 2026 |
+| 027 | Soiling area of contamination and over-cement findings: master data per sub-area and CTQ, a required choice in a modal on the tablet, one finding per defect and soiling area, photo per defect (amends 026, FR-07) | Accepted | 28 Nov 2026 |
 | 026 | adidas CTQ / FTW defect catalogue (10 areas, FTW codes, CTQ classifications, categories), legacy map D### → FTW, area buttons instead of the shoe map, layered delete of master data, Super Admin role (amends 009, FR-07, FR-14) | Accepted | 28 Nov 2026 |
 
 ---
@@ -564,3 +565,42 @@ Submissions sealed before this ADR show "–" for Rework and Approved and the fi
 - The admin app grows into full master editing for Super Admins; A5 becomes an editor with the import as one of its tools.
 - The tablet Defect screen changes layout; the counting engine, BR-01 … BR-11 and the payload format do not change (a finding still carries area, sub-area, family and defect IDs).
 - ADR-009's rule "defects are D001–D098" holds for the old catalogue only; the FTW code is the identity of every new defect, and `areas` is no longer fixed to A01–A12.
+
+## ADR-027 — Soiling area of contamination and over-cement findings
+
+**Status:** accepted, 28 Nov 2026. Amends FR-07, ADR-026 decision 4 (Defect screen) and decision 7 (import format), doc 02 §3, §4.2, §4.4, §5.1a, §8, doc 04 §3.2, §4.1, §4.2, doc 05 §11 and §20.5. Work: doc 08 Phase 11.
+
+**Context.** Contamination and over-cement defects are found on many parts of the shoe, and the QIP team needs to know where: "UPPER APPEARANCE : CONTAMINATION" on the toe cap is a different problem from the same defect on the heel. The adidas catalogue (ADR-026) has 13 such defects, all in CTQ **51.4 Soiling** (contamination) or **51.5 Over Cementing / Priming / Buffing** (over cement): 200.01, 200.02, 340.01–340.04, 350.06, 400.01–400.04, 500.05 and 1300.02. The owner defined the **soiling areas** each may be found on (28 Nov 2026).
+
+**Decision.**
+
+1. **Soiling areas** are master data: an id, a name (upper case, as listed below), a sort order, `active` and the archive columns of ADR-026. Ids are `S01` … in the order below. A name that appears in two catalogue areas (LACE) is one soiling area.
+
+2. **Which soiling areas a finding may have** is master data too, per catalogue sub-area (the implicit sub-area for an area without sub-areas) and CTQ classification: a soiling map row (`sub_area_id`, `family_id`, `soiling_area_id`, sort, active). The first load (owner, 28 Nov 2026):
+
+   | Catalogue sub-area | CTQ 51.4 Soiling (contamination) | CTQ 51.5 Over cement |
+   |---|---|---|
+   | 200 INSIDE THE SHOE | COLLAR LINING, QUARTER LINING, TONGUE LINING, SOCKLINER | — (no such defect) |
+   | 340 UPPER APPEARANCE | TOE CAP, VAMP, EYESTAY, 3 STRIPE, TONGUE, COLLAR OUT, HEEL, QUARTER OUT, LACE | TOE CAP, VAMP, EYESTAY, 3 STRIPE, TONGUE, HEEL |
+   | 350 LACES / VELCROS / SPEED LACE | LACE | — |
+   | 400 BOTTOM AND STOCKFITTING | SIDE WALL, ARIANCE STITCHING, IP, RUBBER, CAPSOLE | SIDE WALL, IP, RUBBER |
+   | 500 ASSEMBLING, 1300 NO SEW | — (none yet) | — (none yet) |
+
+   COLLAR OUT, QUARTER OUT, LACE, ARIANCE STITCHING and CAPSOLE are "contamination only". 500.05 (over buffing) and 1300.02 (overflowing cement) have no soiling area yet: they are recorded without one until a Super Admin adds rows.
+
+3. **On the tablet** (doc 05 §11.3), tapping a defect whose sub-area and CTQ have active soiling map rows opens a **modal** with those soiling areas (buttons ≥ 44 × 44 px, each with its count in the active inspection). Choosing one records the finding with that soiling area; **BATAL records nothing**. Choosing is required. A defect without soiling map rows is recorded at once, as before.
+
+4. **A finding carries its soiling area.** The same defect on two soiling areas is **two findings** (two history rows, two ALL DEFECT rows, two export and report rows). The event is `DEFECT{areaId, subAreaId, familyId, defectId, soilingAreaId?}`; UNDO is unchanged. Counting does not change: each tap is one finding (BR-01). **Photos stay one per defect** (ADR-022): the two rows of one defect share its photo.
+
+5. **Storage.** `submission_findings` and `submission_revision_findings` get nullable `soiling_area_id` and the snapshot `soiling_area_name`; the unique key of a finding becomes (`submission_id` / `revision_id`, `inspection_type`, `area_id`, `sub_area_id`, `defect_id`, `soiling_area_id`) with `NULLS NOT DISTINCT`. Existing rows keep NULL; no row is updated (migration 0010).
+
+6. **API** (doc 04 §4.2). A finding may carry `soilingAreaId`. When present it must be a soiling area mapped to the finding's sub-area and CTQ (an archived or inactive row is still accepted, as for map rows). When absent the finding is accepted: tablets of an older version and sessions recorded before a soiling list existed send none. Requiring the choice is the tablet's rule (decision 3), so no submission is ever lost for want of it.
+
+7. **Import and admin.** The catalogue workbook gets an optional sheet `Soiling Areas` (`Code Area`, `Code Sub-Area`, `CTQ Defect Code`, `Soiling Area Code`, `Soiling Area`, `Sort`); `--archive-missing` covers soiling areas and soiling map rows too. A Super Admin edits both in a new A5 tab **Area Soiling**; the layered delete of ADR-026 applies (a soiling area used by a finding is archived).
+
+8. **Reports and exports** show the soiling area next to the defect: the history and ALL DEFECT on the tablet ("UPPER APPEARANCE · TOE CAP"), EXPORT PDF / EXCEL, the admin submission detail and CSV, and `v_findings` (`soiling_area_id`, `soiling_area_name`). Top 5 ranking and photo coverage stay per defect.
+
+**Consequences.**
+- Migration 0010: `soiling_areas`, `soiling_area_map`, finding columns and the wider unique key; the views gain the soiling columns.
+- `/master-data` carries `soilingAreas` and `soilingMap`; the master version changes when they do.
+- The tablet changes on the Defect screen (modal), the history, ALL DEFECT and the exports; the payload format gains one optional field, so older tablets keep working.

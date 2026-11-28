@@ -468,3 +468,39 @@ As built: `AreaGrid` / `AreaButton` use the active sorted areas and token-colour
 ### T10.7 Reports, regression and switch-over
 - [x] Local regression: 1,686 tests passed (41 conditional skips), 88 tablet and 38 admin browser scenarios passed; typecheck and lint green. Linux release archive, SHA-256 and package verification produced from a clean commit. See `phase10-release-preparation.md` for evidence and the operator runbook.
 - [ ] On the server: `upgrade.sh`, then at a shift change `import-master --mapping defect-mapping-ctq.xlsx --archive-missing --dry-run`, then for real; a tablet records and submits on the new catalogue; old submissions still open in the admin app with their photos.
+
+## Phase 11 — Soiling area of contamination and over-cement findings (ADR-027) · Planned 28 Nov 2026
+
+A change request of 28 Nov 2026 (ADR-027). Spec: ADR-027; PRD v0.12, doc 02 v2.6, doc 04 v2.6, doc 05 v0.8 are written in T11.1. One branch, one migration (`0010`), one release. Order: T11.0 → T11.1 → T11.2 → T11.3 → T11.4 / T11.5 → T11.6.
+
+### T11.0 Green branch before the change
+- [x] `pnpm typecheck`, `pnpm lint` green; unit tests green: shared 238, admin 53, deploy 28 (1 skipped), web 431, API 936 (40 skipped) on 28 Nov 2026.
+- [x] `pnpm format:check` green after formatting `apps/api/src/admin/admin-accounts.db.spec.ts`.
+- [ ] `pnpm e2e`.
+
+### T11.1 Docs (ADR-027)
+- [x] ADR-027 written and accepted; in the index.
+- [x] PRD v0.12 (FR-07.7, AC-07.5–07.7, glossary), doc 02 v2.6 (§3.7, §4.2, §5.1a, §8), doc 03 (event), doc 04 v2.6 (§3.2, §4.2 rules 5 and 5a, §8.2), doc 05 v0.8 (§11.3a S6b, A5 Area Soiling, U25), `CLAUDE.md`.
+- [x] `docs/02-data-design.md` repaired: an edit of T10.1 had copied the document's beginning three times into the §5.1a table (a `$` in a JavaScript replacement string); every later change is kept.
+
+### T11.2 Database
+Migration `0010`: `soiling_areas`, `soiling_area_map` (with archive columns and grants), `soiling_area_id` / `soiling_area_name` on both finding tables, the unique keys with `soiling_area_id` `NULLS NOT DISTINCT`, the views with the soiling columns, the first load of ADR-027 decision 2 as data. Layered delete covers `soiling-areas` and `soiling-map`.
+- [ ] `0010` applies once; existing submission rows are byte-for-byte unchanged; the triggers still refuse UPDATE and DELETE.
+- [ ] Two findings of one defect differ by soiling area; a third with the same soiling area is refused by the unique key.
+- [ ] A soiling area used by a finding is archived, not deleted.
+
+### T11.3 Import and API
+Sheet `Soiling Areas` in the catalogue workbook and `pnpm catalogue:workbook`; `/master-data` `soilingAreas` / `soilingMap`; `soilingAreaId` in the submission schema and the checks of doc 04 §4.2 rule 5a; snapshot of the name; admin detail, CSV and OpenAPI.
+- [ ] Jest: a submission with 340.01 at TOE CAP and at VAMP stores two findings; COLLAR OUT on 340.03 (over cement) is `422`; a finding without soiling area is accepted.
+
+### T11.4 Admin app
+A5 tab Area Soiling (Super Admin: add, edit, delete, archive, restore); soiling column in the submission detail.
+- [ ] Playwright: a Super Admin adds a soiling area to 500 ASSEMBLING / 51.5 and it reaches `/master-data`.
+
+### T11.5 Tablet
+S6b soiling modal, history and ALL DEFECT rows per soiling area, exports.
+- [ ] Vitest: grouping per defect and soiling area; the photo stays one per defect.
+- [ ] Playwright: tap 340.01, choose TOE CAP, tap again, choose VAMP: two history rows, defect count 2; BATAL records nothing; SUBMIT PO stores both.
+
+### T11.6 Regression and release
+- [ ] `pnpm test`, `pnpm e2e`, `pnpm typecheck`, `pnpm lint`; `pnpm release`; on the server `upgrade.sh` and the catalogue import with the `Soiling Areas` sheet.
