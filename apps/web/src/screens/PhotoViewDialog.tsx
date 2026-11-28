@@ -10,7 +10,8 @@ import { Button, Chip, Dialog, type Classification } from '../ui';
 export interface PhotoViewDialogProps {
   photo: PhotoRow;
   name: string;
-  classification: Classification;
+  /** `null`: no category (ADR-026), no chip. */
+  classification: Classification | null;
   onReplace: () => void;
   onRemove: () => void;
   onClose: () => void;
@@ -29,7 +30,7 @@ export function PhotoViewDialog({
     <Overlay onDismiss={onClose}>
       <Dialog wide title="Foto defect" onClose={onClose} className="photo-view">
         <p className="dialog__text photo-view__defect">
-          <Chip tone={classification} /> {name}
+          {classification === null ? null : <Chip tone={classification} />} {name}
         </p>
         {src ? <img className="photo-view__img" src={src} alt={`Foto defect ${name}`} /> : null}
         <div className="dialog__actions">

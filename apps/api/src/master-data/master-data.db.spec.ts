@@ -109,6 +109,8 @@ describe('GET /v1/master-data (doc 04 §3.2)', () => {
       id: 'D001',
       name: expect.any(String) as string,
       classification: 'MINOR',
+      // The old catalogue has no description (ADR-026).
+      description: null,
       familyId: 'F14',
     });
     expect(body.map).toHaveLength(437);

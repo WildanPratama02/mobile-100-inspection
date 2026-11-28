@@ -236,9 +236,9 @@ export class PgSubmissionRepository implements SubmissionRepository {
     const f = s.findings;
     const { rowCount } = await tx.query(
       `INSERT INTO submission_findings (submission_id, inspection_type, area_id, sub_area_id, family_id, defect_id,
-                                        defect_name, severity, qty, first_recorded_at)
+                                        defect_name, severity, defect_description, qty, first_recorded_at)
        SELECT $1::uuid, f.inspection_type, f.area_id, f.sub_area_id, f.family_id, f.defect_id,
-              d.name, d.severity, f.qty, f.first_recorded_at
+              d.name, d.severity, d.description, f.qty, f.first_recorded_at
          FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::integer[], $8::timestamptz[])
               AS f (inspection_type, area_id, sub_area_id, family_id, defect_id, qty, first_recorded_at)
          JOIN defects d ON d.id = f.defect_id`,

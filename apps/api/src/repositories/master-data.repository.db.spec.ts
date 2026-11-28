@@ -213,7 +213,7 @@ describe('PgMasterDataRepository reads', () => {
   it('keeps D049 and D071 as two defects with the same name', async () => {
     const defects = await repo.activeDefects();
     expect(defects.map((d) => d.id)).toEqual(['D006', 'D049', 'D071']);
-    expect(defects[1]).toEqual({ ...DEFECTS[1], active: true });
+    expect(defects[1]).toEqual({ ...DEFECTS[1], description: null, active: true });
     expect(defects[1]!.name).toBe(defects[2]!.name);
   });
 

@@ -5,7 +5,8 @@ import { PhotoButton, type PhotoButtonProps } from './PhotoButton';
 export interface Top5RowProps {
   no: number;
   name: string;
-  classification: Classification;
+  /** `null`: no category (ADR-026), no chip. */
+  classification: Classification | null;
   areas?: string;
   qty: number;
   /** PSI lv.2 only; without it the photo column is dropped. */
@@ -32,7 +33,7 @@ export function Top5Row({
       <div className="m100-t5__nm">
         {name}
         <small>
-          <Chip tone={classification} />
+          {classification === null ? null : <Chip tone={classification} />}
           {areas}
           {flag ? <em className="m100-t5__flag">{flag}</em> : null}
         </small>

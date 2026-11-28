@@ -32,7 +32,8 @@ export const MULTIPART_LIMITS: MultipartLimits = {
 const DRAIN_MARGIN = 8 * 1024 * 1024;
 
 export const SUBMISSION_PART = 'submission';
-const PHOTO_PART = /^photo_D\d{3}$/;
+/** `photo_D035` or `photo_320.04` (ADR-026). */
+const PHOTO_PART = /^photo_(D\d{3}|\d{3,4}(\.\d{2})?)$/;
 
 export interface SubmissionParts {
   /** The `submission` part byte for byte. */

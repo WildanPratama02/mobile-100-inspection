@@ -66,9 +66,11 @@ export class MasterDataService {
           areas,
           families,
           // A defect without any map row cannot be tapped on the tablet, and has no family to show.
-          defects: defects.flatMap(({ id, name, classification }) => {
+          defects: defects.flatMap(({ id, name, classification, description }) => {
             const familyId = familyOf.get(id);
-            return familyId === undefined ? [] : [{ id, name, classification, familyId }];
+            return familyId === undefined
+              ? []
+              : [{ id, name, classification, description, familyId }];
           }),
           map,
         };

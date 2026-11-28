@@ -156,7 +156,7 @@ export function checkPartial(
 
 /** A defect as the photo check needs it: its severity for the ranking, its name for the message label. */
 export interface NamedDefectLookup extends DefectLookup {
-  defect(id: string): { classification: Classification; name?: string } | undefined;
+  defect(id: string): { classification: Classification | null; name?: string } | undefined;
 }
 
 /**

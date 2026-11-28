@@ -73,7 +73,7 @@ export interface Correction {
       qty: number;
       firstRecordedAt: string;
       defectName: string;
-      severity: Classification;
+      severity: Classification | null;
     }[];
     totals: {
       qtyInspection: number;

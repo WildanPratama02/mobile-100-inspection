@@ -26,7 +26,7 @@ const JPEG_SIGNATURE = Buffer.from([0xff, 0xd8, 0xff]);
 
 export interface KnownDefect {
   name: string;
-  classification: Classification;
+  classification: Classification | null;
 }
 
 export interface CheckContext {

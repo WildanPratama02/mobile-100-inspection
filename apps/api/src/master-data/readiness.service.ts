@@ -20,7 +20,6 @@ import {
   type ReadinessRepository,
 } from '../repositories/readiness.repository';
 import { SETTINGS_REPOSITORY, type SettingsRepository } from '../repositories/settings.repository';
-import { DEFECT_COUNT } from '../import/parse-master';
 
 export type CheckId = 'DB' | 'MASTER_DATA' | 'PHOTO_STORE' | 'SUBMIT_ENABLED';
 export const CHECK_IDS: readonly CheckId[] = ['DB', 'MASTER_DATA', 'PHOTO_STORE', 'SUBMIT_ENABLED'];
@@ -44,7 +43,6 @@ export interface SystemStatus {
 export const RETRY_MS = 30_000;
 /** A check that has not answered by then has failed; a stopped database must not hold the loop. */
 const CHECK_TIMEOUT_MS = 5_000;
-const AREA_COUNT = 12;
 
 @Injectable()
 export class ReadinessService implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -191,8 +189,9 @@ export class ReadinessService implements OnApplicationBootstrap, OnApplicationSh
       const problems = [
         c.activeUsers === 0 && 'no active PSI users',
         c.activeCells === 0 && 'no active cells',
-        c.defects !== DEFECT_COUNT && `${c.defects} defects, expected ${DEFECT_COUNT}`,
-        c.areas !== AREA_COUNT && `${c.areas} areas, expected ${AREA_COUNT}`,
+        // ADR-026: the catalogue is no longer fixed at 98 defects and 12 areas; it must offer something.
+        c.defects === 0 && 'no active defects',
+        c.areas === 0 && 'no active areas',
         c.activeMapRows === 0 && 'no active area map rows',
       ].filter((p): p is string => typeof p === 'string');
       if (problems.length > 0)

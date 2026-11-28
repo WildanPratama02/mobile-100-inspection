@@ -32,7 +32,14 @@ import {
   type SessionState,
   type SessionTotals,
 } from './counting';
-import type { AreaMapEntry, DefectId, Finding, InspectionType, SessionEvent } from './domain';
+import type {
+  AreaMapEntry,
+  Classification,
+  DefectId,
+  Finding,
+  InspectionType,
+  SessionEvent,
+} from './domain';
 import { defaultMapping } from './mapping';
 
 const mapping = defaultMapping();
@@ -1328,5 +1335,40 @@ describe('Top 5 (FR-05, AC-05.1, doc 02 §6.2)', () => {
     });
     const list = [f('D049', '2026-10-16T13:00:02+07:00'), f('D071', '2026-10-16T13:00:01+07:00')];
     expect(rankDefects(list, classification).map((d) => d.defectId)).toEqual(['D071', 'D049']);
+  });
+
+  it('ranks a defect without category after MINOR on equal quantity (ADR-026 decision 9)', () => {
+    const f = (defectId: DefectId, qty: number, at: string): Finding => ({
+      inspectionType: 'REWORK',
+      areaId: '200',
+      subAreaId: '200',
+      familyId: '51.4',
+      defectId,
+      qty,
+      firstRecordedAt: at,
+    });
+    const categories: Record<string, Classification | null> = {
+      '200.18': null,
+      '200.01': 'MINOR',
+      '200.02': 'MAJOR',
+      '200.03': 'CRITICAL',
+    };
+    const list = [
+      f('200.18', 1, '2026-11-28T08:00:01+07:00'),
+      f('200.01', 1, '2026-11-28T08:00:02+07:00'),
+      f('200.02', 1, '2026-11-28T08:00:03+07:00'),
+      f('200.03', 1, '2026-11-28T08:00:04+07:00'),
+      // A larger quantity still wins over any category.
+      f('200.18', 1, '2026-11-28T08:00:05+07:00'),
+    ];
+    const ranked = rankDefects(list, (id) => categories[id] ?? null);
+    expect(ranked.map((d) => [d.defectId, d.classification, d.qty])).toEqual([
+      ['200.18', null, 2],
+      ['200.03', 'CRITICAL', 1],
+      ['200.02', 'MAJOR', 1],
+      ['200.01', 'MINOR', 1],
+    ]);
+    // Two defects with one name stay two (200.01 and 200.02 are both "CONTAMINATION").
+    expect(new Set(ranked.map((d) => d.defectId)).size).toBe(4);
   });
 });

@@ -22,8 +22,9 @@ type Toggle =
   { kind: 'defect'; row: AdminDefect } | { kind: 'map'; row: AdminMapRow; label: string };
 
 const yes = (active: boolean) => (active ? 'Ya' : 'Tidak');
-const tone = (c: AdminDefect['classification']) =>
-  c.toLowerCase() as 'minor' | 'major' | 'critical';
+/** A defect without category (ADR-026) shows "–" instead of a chip. */
+const classChip = (c: AdminDefect['classification']) =>
+  c === null ? '–' : <Chip tone={c.toLowerCase() as 'minor' | 'major' | 'critical'} />;
 
 /**
  * A5 — read-mostly: defects D001–D098 (names exactly as in the list), areas / sub-areas / families, and the map.
@@ -143,7 +144,7 @@ function DefectTable({
   const columns: Column<AdminDefect>[] = [
     { key: 'id', header: 'ID', mono: true, cell: (d) => d.id },
     { key: 'name', header: 'Nama', cell: (d) => d.name },
-    { key: 'class', header: 'Klasifikasi', cell: (d) => <Chip tone={tone(d.classification)} /> },
+    { key: 'class', header: 'Klasifikasi', cell: (d) => classChip(d.classification) },
     {
       key: 'ctq',
       header: 'CTQ',

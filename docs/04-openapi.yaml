@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PSI Inspection Report API
-  version: 2.4.0
+  version: 2.5.0
   summary: Backend for the PSI Inspection Report PWA (PT Parkland World Indonesia, QIP Digital Team).
   description: |
     Contract between the tablet PWA and the NestJS API. Behaviour, rules and examples are in
@@ -898,14 +898,17 @@ components:
       type: string
       enum: [REWORK, B-GRADE]
     Classification:
-      type: string
-      enum: [MINOR, MAJOR, CRITICAL]
+      description: Defect category; `null` for a defect without category (the Other Defects of the adidas catalogue, ADR-026).
+      type: [string, 'null']
+      enum: [MINOR, MAJOR, CRITICAL, null]
     DefectId:
+      description: An FTW defect code of the adidas catalogue (`320.04`, `1400`), or D001–D098 of the archived catalogue (ADR-026).
       type: string
-      pattern: '^D0(0[1-9]|[1-8][0-9]|9[0-8])$'
+      pattern: '^(D0(0[1-9]|[1-8][0-9]|9[0-8])|[0-9]{3,4}(.[0-9]{2})?)$'
     AreaId:
+      description: An area code (`100` … `1400`), or A01–A12 of the archived catalogue (ADR-026).
       type: string
-      pattern: '^A(0[1-9]|1[0-2])$'
+      pattern: '^(A(0[1-9]|1[0-2])|[0-9]{3,4})$'
 
     Problem:
       type: object
@@ -1050,6 +1053,7 @@ components:
               id: { $ref: '#/components/schemas/DefectId' }
               name: { type: string }
               classification: { $ref: '#/components/schemas/Classification' }
+              description: { type: [string, 'null'], description: 'Threshold text shown with the name (ADR-026); defects may share a name.' }
               familyId: { type: string }
         map:
           type: array
@@ -1266,6 +1270,7 @@ components:
         id: { $ref: '#/components/schemas/DefectId' }
         name: { type: string, description: 'Exactly as in the defect list; D049 and D071 share a name (ADR-009).' }
         classification: { $ref: '#/components/schemas/Classification' }
+        description: { type: [string, 'null'] }
         ctqCategory: { type: [string, 'null'] }
         ctqCode: { type: [string, 'null'] }
         active: { type: boolean }
@@ -1409,6 +1414,7 @@ components:
                   familyName: { type: string }
                   defectId: { $ref: '#/components/schemas/DefectId' }
                   defectName: { type: string, description: 'Snapshot taken when the submission was written.' }
+                  defectDescription: { type: [string, 'null'], description: 'Snapshot of the description (ADR-026); null before migration 0009.' }
                   classification: { $ref: '#/components/schemas/Classification' }
                   qty: { type: integer, minimum: 1 }
                   firstRecordedAt: { type: string, format: date-time }

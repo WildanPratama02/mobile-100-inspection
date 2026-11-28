@@ -71,7 +71,10 @@ export type AdminPoInput = Partial<Omit<Po, 'po'>> & { active?: boolean };
 export interface AdminDefect {
   id: DefectId;
   name: string;
-  classification: Classification;
+  /** `null`: no category (ADR-026). */
+  classification: Classification | null;
+  /** The catalogue's threshold text (ADR-026); `null` for the old catalogue. */
+  description?: string | null;
   ctqCategory: string | null;
   ctqCode: string | null;
   active: boolean;
@@ -144,7 +147,9 @@ export interface AdminFinding {
   familyName: string;
   defectId: DefectId;
   defectName: string;
-  classification: Classification;
+  /** Snapshot of the defect's description (ADR-026); `null` before migration 0009 or without one. */
+  defectDescription?: string | null;
+  classification: Classification | null;
   qty: number;
   firstRecordedAt: string;
 }
@@ -177,7 +182,7 @@ export interface AdminSubmissionDetail extends AdminSubmissionSummary {
     rank: number;
     defectId: DefectId;
     defectName: string;
-    classification: Classification;
+    classification: Classification | null;
     qty: number;
     photoId: number | null;
     /** Where to load the photo (original or correction, ADR-024); `null` without a photo. */

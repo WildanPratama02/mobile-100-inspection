@@ -52,7 +52,7 @@ describe('readiness checks (doc 02 §10)', () => {
     expect(status.submitEnabled).toBe(false);
     expect(failing(status)).toEqual({
       MASTER_DATA:
-        'no active PSI users; no active cells; 0 defects, expected 98; 0 areas, expected 12; no active area map rows',
+        'no active PSI users; no active cells; no active defects; no active areas; no active area map rows',
     });
     expect(readiness.nextDelayMs()).toBe(RETRY_MS);
   });

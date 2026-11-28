@@ -89,7 +89,9 @@ export interface SubmissionFindingRow {
   defectId: DefectId;
   /** Snapshot of the defect at write time. */
   defectName: string;
-  severity: Classification;
+  /** Snapshot of the defect's description (ADR-026); `null` before migration 0009 or without one. */
+  defectDescription: string | null;
+  severity: Classification | null;
   qty: number;
   firstRecordedAt: Date;
 }
@@ -225,7 +227,8 @@ export class PgSubmissionAdminRepository implements SubmissionAdminRepository {
       `SELECT f.submission_id AS "submissionId", f.inspection_type AS "inspectionType",
               f.area_id AS "areaId", a.name AS "areaName", f.sub_area_id AS "subAreaId",
               sa.name AS "subAreaName", f.family_id AS "familyId", fam.name AS "familyName",
-              f.defect_id AS "defectId", f.defect_name AS "defectName", f.severity, f.qty,
+              f.defect_id AS "defectId", f.defect_name AS "defectName",
+              f.defect_description AS "defectDescription", f.severity, f.qty,
               f.first_recorded_at AS "firstRecordedAt"
          FROM v_effective_findings f
          JOIN areas a ON a.id = f.area_id

@@ -9,7 +9,8 @@ import { Button, Chip, Dialog, type Classification } from '../ui';
 
 export interface PhotoSourceDialogProps {
   name: string;
-  classification: Classification;
+  /** `null`: no category (ADR-026), no chip. */
+  classification: Classification | null;
   onCamera: () => void;
   onGallery: () => void;
   onClose: () => void;
@@ -26,7 +27,7 @@ export function PhotoSourceDialog({
     <Overlay onDismiss={onClose}>
       <Dialog title="Foto defect" onClose={onClose} className="photo-source">
         <p className="dialog__text photo-view__defect">
-          <Chip tone={classification} /> {name}
+          {classification === null ? null : <Chip tone={classification} />} {name}
         </p>
         <div className="photo-source__choices">
           <Button icon="camera" block onClick={onCamera}>

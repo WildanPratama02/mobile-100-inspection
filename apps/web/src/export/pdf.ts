@@ -150,7 +150,7 @@ export function toPdf(report: ExportReport, assets: PdfAssets): Blob {
         : report.defects.map((d) => [
             d.no,
             d.name,
-            d.classification,
+            d.classification ?? '–',
             d.areas,
             formatCount(d.qty),
             formatRate(d.rate),

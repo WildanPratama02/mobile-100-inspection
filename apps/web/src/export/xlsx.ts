@@ -63,7 +63,13 @@ function summary(report: ExportReport): SheetData {
     rows.push([cell(null), cell(NO_DEFECT_TEXT), cell(null), cell(null), cell(null)]);
   } else {
     for (const d of report.defects) {
-      rows.push([cell(d.no), cell(d.name), cell(d.classification), count(d.qty), rate(d.rate)]);
+      rows.push([
+        cell(d.no),
+        cell(d.name),
+        cell(d.classification ?? '–'),
+        count(d.qty),
+        rate(d.rate),
+      ]);
     }
   }
   return rows;

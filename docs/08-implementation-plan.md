@@ -442,10 +442,12 @@ Parser and import for the format of ADR-026 decision 7 (`import-master --mapping
 - [x] `--archive-missing` dry run lists A01–A12, their sub-areas, F01–F17, D001–D098 and 437 map rows; the real run archives them and deletes nothing.
 
 ### T10.4 Shared rules and API
-`packages/shared`: ID formats, category order (CRITICAL > MAJOR > MINOR > none) in `rankDefects()` / `top5()`, the mapping loader for the new master-data document. API: `/master-data` carries `description` and a nullable category; submissions accept both ID forms; photo keys with an FTW code.
-- [ ] Unit tests: Top 5 with categories and a defect without category; 200.01 and 200.02 stay two defects.
-- [ ] `04-openapi.yaml` 2.5.0: master-data defect `description`, nullable `severity`; admin §8.2 endpoints, `FORBIDDEN`, `IN_USE`; contract tests green.
-- [ ] Jest: a submission with FTW defects and photos `320.04.jpg`; a submission of a session started on the old catalogue after the switch is accepted (`201`); an ADR-019 and an ADR-008 payload as before.
+`packages/shared`: ID formats, category order (CRITICAL > MAJOR > MINOR > none) in `rankDefects()` / `top5()`, the mapping loader for the new master-data document. API: `/master-data` carries `description` and a nullable category; submissions accept both ID forms; photo keys with an FTW code. As built: `Defect.classification` is `Classification | null` and `Defect.description` optional in `packages/shared`; the API validates `defectId` `^(Dd{3}|d{3,4}(.d{2})?)### T10.4 Shared rules and API
+`packages/shared`: ID formats, category order (CRITICAL > MAJOR > MINOR > none) in `rankDefects()` / `top5()`, the mapping loader for the new master-data document. , `areaId` `^(Ad{2}|d{3,4})### T10.4 Shared rules and API
+`packages/shared`: ID formats, category order (CRITICAL > MAJOR > MINOR > none) in `rankDefects()` / `top5()`, the mapping loader for the new master-data document.  and photo parts `photo_<defectId>`; findings and revision findings snapshot `defect_description`; the admin detail carries `defectDescription`; tablet and admin show no chip for a defect without category (layout of the Defect screen in T10.6). **Found and fixed:** the readiness check `MASTER_DATA` required exactly 98 defects and 12 areas, so loading the CTQ catalogue would have switched Submit PO off (`503 SUBMIT_DISABLED`) on every tablet; it now requires active defects and areas (doc 02 §10).
+- [x] Unit tests: Top 5 with categories and a defect without category; 200.01 and 200.02 stay two defects.
+- [x] `04-openapi.yaml` 2.5.0: `DefectId` and `AreaId` of both forms, nullable `Classification`, master-data defect `description`, admin finding `defectDescription`; contract tests green. The admin §8.2 endpoints, `FORBIDDEN` and `IN_USE` follow in T10.5.
+- [x] Jest: a submission with FTW defects and photos `320.04.jpg`; a submission of a session started on the old catalogue after the switch is accepted (`201`); an ADR-019 and an ADR-008 payload as before.
 
 ### T10.5 Admin app: Super Admin and full master editing
 A5 editor (areas, sub-areas, CTQ, defects with description and category, map, legacy map), edit of every master table for Super Admins, delete with the archive notice, the **Arsip** filter and restore, roles in A6, `admin:create --role super_admin`.

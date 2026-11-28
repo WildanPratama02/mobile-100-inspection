@@ -608,7 +608,7 @@ export function totals(state: SessionState, po?: PoQuantities): SessionTotals {
 /** One defect with its quantity summed across areas, sub-areas and inspection types (doc 02 §6.1). */
 export interface RankedDefect {
   defectId: DefectId;
-  classification: Classification;
+  classification: Classification | null;
   qty: number;
   /** Areas it was found in, in order of first tap. */
   areaIds: AreaId[];
@@ -616,14 +616,17 @@ export interface RankedDefect {
 }
 
 const SEVERITY: Readonly<Record<Classification, number>> = { CRITICAL: 0, MAJOR: 1, MINOR: 2 };
+/** A defect without category ranks after MINOR (ADR-026 decision 9, doc 02 §8). */
+const NO_CATEGORY = 3;
+const rankOf = (c: Classification | null): number => (c === null ? NO_CATEGORY : SEVERITY[c]);
 
 /**
- * Defects in ranking order (AC-05.1, doc 02 §8 `v_defect_totals`): higher quantity, then CRITICAL > MAJOR > MINOR, then the
- * defect recorded first. Grouped by `DEFECT_ID`, never by name (ADR-009).
+ * Defects in ranking order (AC-05.1, doc 02 §8 `v_defect_totals`): higher quantity, then CRITICAL > MAJOR > MINOR > no
+ * category, then the defect recorded first. Grouped by defect id, never by name (ADR-009, ADR-026).
  */
 export function rankDefects(
   list: readonly Finding[],
-  classificationOf: (id: DefectId) => Classification,
+  classificationOf: (id: DefectId) => Classification | null,
 ): RankedDefect[] {
   const byDefect = new Map<DefectId, RankedDefect>();
   const ordered = [...list].sort(
@@ -646,13 +649,13 @@ export function rankDefects(
   }
   // Map order is first-recorded order and the sort is stable, so it settles the last tie.
   return [...byDefect.values()].sort(
-    (a, b) => b.qty - a.qty || SEVERITY[a.classification] - SEVERITY[b.classification],
+    (a, b) => b.qty - a.qty || rankOf(a.classification) - rankOf(b.classification),
   );
 }
 
 /** The severity of a defect by id: the mapping (`MappingIndex`) on the tablet, the `defects` table on the API. */
 export interface DefectLookup {
-  defect(id: string): { classification: Classification } | undefined;
+  defect(id: string): { classification: Classification | null } | undefined;
 }
 
 /** ALL DEFECT (FR-05, ADR-022): the full ranking, keyed by DEFECT_ID. */

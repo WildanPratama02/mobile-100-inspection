@@ -21,8 +21,9 @@ import {
   rate,
 } from '../format';
 
-const tone = (c: AdminFinding['classification']) =>
-  c.toLowerCase() as 'minor' | 'major' | 'critical';
+/** A defect without category (ADR-026) shows "–" instead of a chip. */
+const classChip = (c: AdminFinding['classification']) =>
+  c === null ? '–' : <Chip tone={c.toLowerCase() as 'minor' | 'major' | 'critical'} />;
 
 const FINDINGS: Column<AdminFinding>[] = [
   { key: 'area', header: 'Area', cell: (f) => f.areaName },
@@ -42,7 +43,7 @@ const FINDINGS: Column<AdminFinding>[] = [
     header: 'Inspeksi',
     cell: (f) => <Chip tone={f.inspectionType === 'REWORK' ? 'rework' : 'bgrade'} />,
   },
-  { key: 'class', header: 'Klasifikasi', cell: (f) => <Chip tone={tone(f.classification)} /> },
+  { key: 'class', header: 'Klasifikasi', cell: (f) => classChip(f.classification) },
   { key: 'qty', header: 'Qty', numeric: true, cell: (f) => formatCount(f.qty) },
 ];
 
@@ -161,7 +162,11 @@ function Body({ s }: { s: AdminSubmissionDetail }) {
               key={t.defectId}
               no={t.rank}
               name={t.defectName}
-              classification={tone(t.classification)}
+              classification={
+                t.classification === null
+                  ? null
+                  : (t.classification.toLowerCase() as 'minor' | 'major' | 'critical')
+              }
               qty={t.qty}
             />
           ))}

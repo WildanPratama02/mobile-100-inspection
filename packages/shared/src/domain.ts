@@ -97,7 +97,13 @@ export interface Defect {
   id: DefectId;
   /** Exactly as in the mapping (case and brackets kept). */
   name: string;
-  classification: Classification;
+  /** `null` for a defect without category (the Other Defects of the adidas catalogue, ADR-026). */
+  classification: Classification | null;
+  /**
+   * The catalogue's threshold text (`<2 dots, <2mm`), shown with the name: defects may share a name (ADR-026).
+   * Absent in a master document cached before ADR-026 and for the old catalogue.
+   */
+  description?: string | null;
   familyId: string;
 }
 

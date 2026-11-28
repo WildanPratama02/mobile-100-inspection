@@ -23,9 +23,12 @@ export const MASTER_DATA_REPOSITORY = Symbol('MasterDataRepository');
 
 export interface MasterDefect {
   id: DefectId;
-  /** Exactly as imported; D049 and D071 share a name (ADR-009). */
+  /** Exactly as imported; defects may share a name (ADR-009, ADR-026). */
   name: string;
-  classification: Classification;
+  /** `null`: no category (the Other Defects of the adidas catalogue, ADR-026). */
+  classification: Classification | null;
+  /** The catalogue's threshold text (ADR-026); `null` for the old catalogue. */
+  description: string | null;
   ctqCategory: string | null;
   ctqCode: string | null;
   active: boolean;
@@ -166,7 +169,7 @@ export interface MasterDataRepository {
 
 const FACTORY_NAME = '^F [0-9]+$';
 
-const DEFECT_SELECT = `SELECT id, name, severity AS classification, ctq_category AS "ctqCategory",
+const DEFECT_SELECT = `SELECT id, name, severity AS classification, description, ctq_category AS "ctqCategory",
                               ctq_code AS "ctqCode", active
                          FROM defects`;
 

@@ -61,9 +61,10 @@ const JPEG_SIGNATURE = Buffer.from([0xff, 0xd8, 0xff]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const moment = z.iso.datetime({ offset: true });
+/** A defect id: an FTW code (`320.04`, `1400`) or D001–D098 of the archived catalogue (ADR-026). */
 const defectId = z
   .string()
-  .regex(/^D\d{3}$/)
+  .regex(/^(D\d{3}|\d{3,4}(\.\d{2})?)$/)
   .transform((id) => id);
 const count = z.int().min(0);
 

@@ -70,6 +70,10 @@ const CHIP_TONE = {
   CRITICAL: 'critical',
 } as const satisfies Record<Classification, ChipClassification>;
 
+/** The chip tone of a category; `null` (no category, ADR-026) has none. */
+const toneOf = (c: Classification | null): ChipClassification | null =>
+  c === null ? null : CHIP_TONE[c];
+
 /** The history row key of the NO DEFECT pairs; no finding key can look like it. */
 const NO_DEFECT_KEY = 'NO_DEFECT';
 
@@ -375,7 +379,7 @@ export function DefectScreen({ po }: DefectScreenProps) {
                       no={i + 1}
                       name={defect?.name ?? f.defectId}
                       path={historyPath(mapping, f)}
-                      classification={defect ? CHIP_TONE[defect.classification] : undefined}
+                      classification={(defect && toneOf(defect.classification)) ?? undefined}
                       qty={f.qty}
                       flash={flashing}
                     />
@@ -484,7 +488,7 @@ function DrillDown({ active, tapped, path, defects, flash, onPath, onDefect }: D
               key={flashing ? `${d.id}#${flash.n}` : d.id}
               kind="defect"
               title={d.name}
-              classification={CHIP_TONE[d.classification]}
+              classification={toneOf(d.classification) ?? undefined}
               qty={countWhere(defects, { subAreaId, defectId: d.id })}
               flash={flashing}
               onClick={() => onDefect({ areaId, subAreaId, familyId, defectId: d.id })}

@@ -1244,7 +1244,7 @@ The API reports each check in `GET /system/status`. Submit PO is disabled (`503 
 | Id | Check |
 |---|---|
 | `DB` | The database answers and the migrations are at the expected version |
-| `MASTER_DATA` | `psi_users`, `cells`, `defects` (98), `areas` (12) and `area_map` are not empty; the integrity rules of §3.5 hold |
+| `MASTER_DATA` | Active `psi_users`, `cells`, `defects`, `areas` and `area_map` rows exist; the integrity rules of §3.5 hold. Since ADR-026 the catalogue has no fixed size (before: exactly 98 defects and 12 areas, which the CTQ catalogue would fail) |
 | `PHOTO_STORE` | A probe object can be put, read and deleted |
 | `SUBMIT_ENABLED` | `settings.submit_enabled` is true (an admin or script can switch submitting off for maintenance) |
 

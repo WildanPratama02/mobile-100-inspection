@@ -424,7 +424,7 @@ export function HomeScreen({ auth }: HomeScreenProps) {
       {choosing && choosingDefect && po ? (
         <PhotoSourceDialog
           name={choosingDefect.name}
-          classification={CHIP_TONE[choosingDefect.classification]}
+          classification={toneOf(choosingDefect.classification)}
           onCamera={() => pickPhoto('camera', choosing.defectId, choosing.fromView)}
           onGallery={() => pickPhoto('gallery', choosing.defectId, choosing.fromView)}
           onClose={() =>
@@ -437,7 +437,7 @@ export function HomeScreen({ auth }: HomeScreenProps) {
         <PhotoViewDialog
           photo={viewed}
           name={viewedDefect.name}
-          classification={CHIP_TONE[viewedDefect.classification]}
+          classification={toneOf(viewedDefect.classification)}
           onReplace={() => takePhoto(viewed.defectId, true)}
           onRemove={() => {
             close();
@@ -611,6 +611,10 @@ const CHIP_TONE = {
   CRITICAL: 'critical',
 } as const satisfies Record<Classification, ChipClassification>;
 
+/** The chip tone of a category; `null` (no category, ADR-026) has none. */
+const toneOf = (c: Classification | null): ChipClassification | null =>
+  c === null ? null : CHIP_TONE[c];
+
 interface PanelProps {
   po: PoRow | null;
   session: PoSession | undefined;
@@ -632,9 +636,7 @@ interface AllDefectProps extends PanelProps {
 function AllDefect({ po, session, mapping, photos, onTakePhoto, onViewPhoto }: AllDefectProps) {
   const rows = session ? allDefects(findings(session.state), mapping) : [];
   const attached = session?.photos ?? {};
-  const missing = photos
-    ? missingPhotos(rows, new Set(Object.keys(attached)), 'ALL').length
-    : 0;
+  const missing = photos ? missingPhotos(rows, new Set(Object.keys(attached)), 'ALL').length : 0;
   return (
     <>
       <h2 className="home__pane-title">ALL DEFECT</h2>
@@ -693,7 +695,7 @@ function DefectItem({
     <Top5Row
       no={no}
       name={name}
-      classification={CHIP_TONE[row.classification]}
+      classification={toneOf(row.classification)}
       areas={areaLabels(row.areaIds, mapping)}
       qty={row.qty}
       photo={

@@ -121,7 +121,9 @@ export interface AdminFinding {
   familyName: string;
   defectId: string;
   defectName: string;
-  classification: Classification;
+  /** Snapshot of the defect's description (ADR-026); `null` before migration 0009 or without one. */
+  defectDescription: string | null;
+  classification: Classification | null;
   qty: number;
   firstRecordedAt: string;
 }
@@ -130,7 +132,7 @@ export interface AdminTop5Place {
   rank: number;
   defectId: string;
   defectName: string;
-  classification: Classification;
+  classification: Classification | null;
   qty: number;
   /** The photo of this defect, `null` when it has none (PSI lv.1). */
   photoId: number | null;
@@ -333,7 +335,7 @@ function summaryOf(row: SubmissionRow): AdminSubmissionSummary {
  */
 function top5Of(
   findings: readonly SubmissionFindingRow[],
-): (Top5Cell & { classification: Classification })[] {
+): (Top5Cell & { classification: Classification | null })[] {
   const byDefect = new Map(findings.map((f) => [f.defectId, f]));
   const asFindings: Finding[] = findings.map((f) => ({
     inspectionType: f.inspectionType,
@@ -418,6 +420,7 @@ function detailOf(
       familyName: f.familyName,
       defectId: f.defectId,
       defectName: f.defectName,
+      defectDescription: f.defectDescription,
       classification: f.severity,
       qty: f.qty,
       firstRecordedAt: f.firstRecordedAt,

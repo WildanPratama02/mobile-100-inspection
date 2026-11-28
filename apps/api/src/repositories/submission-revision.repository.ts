@@ -23,7 +23,9 @@ export const SUBMISSION_REVISION_REPOSITORY = Symbol('SubmissionRevisionReposito
 /** A finding of a version with the snapshot of its defect. */
 export interface VersionFinding extends Finding {
   defectName: string;
-  severity: Classification;
+  /** Snapshot of the defect's description (ADR-026); `null` before migration 0009 or without one. */
+  defectDescription: string | null;
+  severity: Classification | null;
   areaName: string;
   subAreaName: string;
   familyName: string;
@@ -394,9 +396,9 @@ export class PgSubmissionRevisionRepository implements SubmissionRevisionReposit
       const f = r.findings;
       const { rowCount } = await tx.query(
         `INSERT INTO submission_revision_findings (revision_id, inspection_type, area_id, sub_area_id, family_id,
-                                                   defect_id, defect_name, severity, qty, first_recorded_at)
+                                                   defect_id, defect_name, severity, defect_description, qty, first_recorded_at)
          SELECT $1::uuid, f.inspection_type, f.area_id, f.sub_area_id, f.family_id, f.defect_id,
-                d.name, d.severity, f.qty, f.first_recorded_at
+                d.name, d.severity, d.description, f.qty, f.first_recorded_at
            FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::integer[], $8::timestamptz[])
                 AS f (inspection_type, area_id, sub_area_id, family_id, defect_id, qty, first_recorded_at)
            JOIN defects d ON d.id = f.defect_id`,
@@ -524,6 +526,7 @@ export class PgSubmissionRevisionRepository implements SubmissionRevisionReposit
           familyId: f.familyId,
           defectId: f.defectId,
           defectName: f.defectName,
+          defectDescription: f.defectDescription,
           severity: f.severity,
           areaName: f.areaName,
           subAreaName: f.subAreaName,
@@ -539,7 +542,8 @@ export class PgSubmissionRevisionRepository implements SubmissionRevisionReposit
 
 const FINDING_COLUMNS = `f.inspection_type AS "inspectionType", f.area_id AS "areaId",
   f.sub_area_id AS "subAreaId", f.family_id AS "familyId", f.defect_id AS "defectId",
-  f.defect_name AS "defectName", f.severity, f.qty, f.first_recorded_at AS "firstRecordedAt",
+  f.defect_name AS "defectName", f.defect_description AS "defectDescription", f.severity, f.qty,
+  f.first_recorded_at AS "firstRecordedAt",
   a.name AS "areaName", sa.name AS "subAreaName", fam.name AS "familyName"`;
 
 const FINDING_JOINS = `JOIN areas a ON a.id = f.area_id JOIN sub_areas sa ON sa.id = f.sub_area_id

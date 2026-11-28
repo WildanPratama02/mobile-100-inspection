@@ -52,7 +52,8 @@ export interface ExportDefect {
   no: number;
   defectId: DefectId;
   name: string;
-  classification: Classification;
+  /** `null`: no category (ADR-026). */
+  classification: Classification | null;
   areas: string;
   qty: number;
   /** Its share of QTY INSPECTION; `0` while QTY INSPECTION is empty or 0 (BR-02). */

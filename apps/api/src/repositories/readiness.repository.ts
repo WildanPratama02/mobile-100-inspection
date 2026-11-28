@@ -9,6 +9,7 @@ export const READINESS_REPOSITORY = Symbol('ReadinessRepository');
 export interface MasterDataCounts {
   activeUsers: number;
   activeCells: number;
+  /** Active defects and areas (since ADR-026 the catalogue has no fixed size). */
   defects: number;
   areas: number;
   activeMapRows: number;
@@ -38,8 +39,8 @@ export class PgReadinessRepository implements ReadinessRepository {
       `SELECT (SELECT count(*) FROM psi_users WHERE active)::int AS "activeUsers",
               (SELECT count(*) FROM cells c JOIN factories f ON f.id = c.factory_id
                 WHERE c.active AND f.active AND f.name ~ '^F [0-9]+$')::int AS "activeCells",
-              (SELECT count(*) FROM defects)::int AS defects,
-              (SELECT count(*) FROM areas)::int AS areas,
+              (SELECT count(*) FROM defects WHERE active)::int AS defects,
+              (SELECT count(*) FROM areas WHERE active)::int AS areas,
               (SELECT count(*) FROM area_map WHERE active)::int AS "activeMapRows",
               (SELECT count(*) FROM defects d WHERE d.active AND NOT EXISTS (
                  SELECT 1 FROM area_map m WHERE m.defect_id = d.id AND m.active))::int AS "unmappedDefects"`,

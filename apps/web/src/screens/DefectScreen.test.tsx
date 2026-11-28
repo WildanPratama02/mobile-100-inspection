@@ -274,7 +274,7 @@ describe('recording defects (FR-07, FR-09)', () => {
     await waitFor(() => expect(session().active?.defects).toHaveLength(2));
 
     expect(option(D1!.name)).toHaveTextContent(/2$/);
-    expect(option(D1!.name)).toHaveTextContent(D1!.classification);
+    expect(option(D1!.name)).toHaveTextContent(D1!.classification!);
     expect(within(pill('QUARTER')).getByText('2')).toBeVisible();
     const rows = historyRows();
     expect(rows).toHaveLength(1);

@@ -10,13 +10,15 @@ export const MAX_FINDINGS = 2000;
 
 /** ISO 8601 with an offset; fractional seconds are accepted (doc 03 §4.6). */
 const moment = z.iso.datetime({ offset: true });
+/** A defect id: an FTW code (`320.04`, `1400`) or D001–D098 of the archived catalogue (ADR-026). */
 const defectId = z
   .string()
-  .regex(/^D\d{3}$/)
+  .regex(/^(D\d{3}|\d{3,4}(\.\d{2})?)$/)
   .transform((id) => id);
+/** An area id: an area code (`100` … `1400`) or A01–A12 of the archived catalogue (ADR-026). */
 const areaId = z
   .string()
-  .regex(/^A\d{2}$/)
+  .regex(/^(A\d{2}|\d{3,4})$/)
   .transform((id) => id);
 const count = z.int().min(0);
 
