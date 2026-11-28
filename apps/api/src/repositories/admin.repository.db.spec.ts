@@ -25,6 +25,7 @@ describe('PgAdminRepository (doc 02 §5.3)', () => {
     expect(admin).toMatchObject({
       username: 'qip.digital',
       passwordHash: HASH,
+      role: 'admin',
       active: true,
       lastLoginAt: null,
       failedLogins: 0,
@@ -104,6 +105,14 @@ describe('PgAdminRepository (doc 02 §5.3)', () => {
       expect(released).toBe(true);
     });
     await holder;
+  });
+
+  it('gives and removes the super_admin role (ADR-026 decision 6)', async () => {
+    expect(await repo.setRole(id, 'super_admin')).toBe(true);
+    expect((await repo.findById(id))?.role).toBe('super_admin');
+    expect(await repo.setRole(id, 'admin')).toBe(true);
+    expect((await repo.findById(id))?.role).toBe('admin');
+    expect(await repo.setRole(99_999, 'admin')).toBe(false);
   });
 
   it('fails a failed-login count for an unknown admin', async () => {

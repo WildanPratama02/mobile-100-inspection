@@ -429,11 +429,11 @@ Bring every spec in line with ADR-026 before code; no code in this task.
 - [x] Source data: `reference/mapping/defect-ctq.md`, `reference/mapping/legacy-defect-map.csv` (98 rows, D026 → 1400, D098 → 340.11).
 
 ### T10.2 Database
-Migration `0009`: widened ID checks; `defects.description`; `severity` nullable except for `D###`; `archived_at`, `archived_by` on `psi_users`, `factories`, `cells`, `pos`, `areas`, `sub_areas`, `families`, `defects`, `area_map`; `legacy_defect_map`; `admins.role` (`admin` | `super_admin`, default `admin`); grants; the reporting views with the catalogue columns (ADR-026 decision 3). Repositories: `usage(entity, id)` (who refers to a row), `delete`, `archive`, `restore`.
-- [ ] `pnpm db:migrate` applies `0009` once; a second run applies nothing; existing submission rows are byte-for-byte unchanged and their triggers still refuse UPDATE and DELETE.
-- [ ] A `D###` defect without severity is refused; an FTW defect without category is accepted; an ID of neither form is refused.
-- [ ] `v_findings` of an old finding carries the mapped FTW defect; of a new finding, its own.
-- [ ] Deleting a used defect, area, PO or PSI user is refused by the database (FK) and the repository archives it instead; an unused one is deleted.
+Migration `0009`: widened ID checks; `defects.description`; `severity` nullable except for `D###`; `archived_at`, `archived_by` on `psi_users`, `factories`, `cells`, `pos`, `areas`, `sub_areas`, `families`, `defects`, `area_map`; `legacy_defect_map`; `admins.role` (`admin` | `super_admin`, default `admin`); grants; the reporting views with the catalogue columns (ADR-026 decision 3). Repositories: `usage(entity, id)` (who refers to a row), `delete`, `archive`, `restore`. As built: `PgMasterUsageRepository` (`usage`, `remove` = delete or archive in one transaction with the row locked, `restore`), `AdminRepository.setRole`; a map row counts as used when a finding has its area, sub-area and defect; `ON DELETE RESTRICT` answers `23001`; the internal view `v_catalog_defects` gives the catalogue columns; the TypeORM entities get the new columns in T10.5, where they are first used.
+- [x] `pnpm db:migrate` applies `0009` once; a second run applies nothing; existing submission rows are byte-for-byte unchanged and their triggers still refuse UPDATE and DELETE.
+- [x] A `D###` defect without severity is refused; an FTW defect without category is accepted; an ID of neither form is refused.
+- [x] `v_findings` of an old finding carries the mapped FTW defect; of a new finding, its own.
+- [x] Deleting a used defect, area, PO or PSI user is refused by the database (FK) and the repository archives it instead; an unused one is deleted.
 
 ### T10.3 Catalogue import
 Parser and import for the format of ADR-026 decision 7 (`import-master --mapping <file> [--archive-missing]`, `POST /admin/area-map/import?dryRun=&archiveMissing=`); `reference/mapping/defect-mapping-template.xlsx` and `reference/mapping/defect-mapping-ctq.xlsx` (the 109 rows and the legacy map, generated from `defect-ctq.md` and `legacy-defect-map.csv`).

@@ -59,6 +59,9 @@ const ALL_TABLES = [
   'v_effective_submissions',
   'v_effective_findings',
   'v_effective_photos',
+  // ADR-026: the legacy map and the internal catalogue view.
+  'legacy_defect_map',
+  'v_catalog_defects',
 ];
 
 describe('m100_report reads the views and nothing else (doc 02 §8, doc 03 §6)', () => {
@@ -122,12 +125,22 @@ describe('m100_app (doc 03 §6)', () => {
     );
   });
 
-  it.each([...MASTER_TABLES, 'devices', 'admins', 'audit_log', 'settings'])(
-    'cannot DELETE from %s (master data is deactivated, never deleted)',
+  // ADR-026: master rows can be deleted when unused (layered delete, doc 02 §5.2); the rest never.
+  it.each(['devices', 'admins', 'audit_log', 'settings'])(
+    'cannot DELETE from %s',
     async (table) => {
       expect(await sqlState(db.as('m100_app', (c) => c.query(`DELETE FROM ${table}`)))).toBe(
         INSUFFICIENT_PRIVILEGE,
       );
+    },
+  );
+
+  it.each([...MASTER_TABLES, 'legacy_defect_map'])(
+    'may DELETE from %s, where a row in use is protected by its foreign keys (ADR-026)',
+    async (table) => {
+      await expect(
+        db.as('m100_app', (c) => c.query(`DELETE FROM ${table} WHERE false`)),
+      ).resolves.toMatchObject({ rowCount: 0 });
     },
   );
 

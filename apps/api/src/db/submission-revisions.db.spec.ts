@@ -68,8 +68,10 @@ afterAll(async () => {
 
 it('applies 0008 once; existing rows and their view values stay; a second run applies nothing', async () => {
   await asOwner(async () => {
-    expect((await migrate(db.client)).applied).toEqual(['0008_submission_revisions']);
-    expect((await migrate(db.client)).applied).toEqual([]);
+    // Later migrations (0009, ADR-026) are not this test's subject.
+    const upTo0008 = listMigrations().filter((m) => m.version < '0009');
+    expect((await migrate(db.client, upTo0008)).applied).toEqual(['0008_submission_revisions']);
+    expect((await migrate(db.client, upTo0008)).applied).toEqual([]);
   });
   expect(await one('SELECT * FROM submissions WHERE id = $1', [sub.id])).toEqual(original);
   expect(await one('SELECT * FROM v_submissions WHERE id = $1', [sub.id])).toEqual({

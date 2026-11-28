@@ -6,10 +6,14 @@ import type { Database, Queryable } from '../db/database';
 
 export const ADMIN_REPOSITORY = Symbol('AdminRepository');
 
+/** ADR-026 decision 6: a `super_admin` also edits every master field, deletes, restores and gives roles. */
+export type AdminRole = 'admin' | 'super_admin';
+
 export interface Admin {
   id: number;
   username: string;
   passwordHash: string;
+  role: AdminRole;
   active: boolean;
   createdAt: Date;
   lastLoginAt: Date | null;
@@ -27,6 +31,8 @@ export interface AdminRepository {
   /** `false` when no admin has this id. A new password also clears the failure counter and the lock. */
   setPassword(id: number, passwordHash: string, q?: Queryable): Promise<boolean>;
   setActive(id: number, active: boolean, q?: Queryable): Promise<boolean>;
+  /** `false` when no admin has this id. */
+  setRole(id: number, role: AdminRole, q?: Queryable): Promise<boolean>;
   countActive(q?: Queryable): Promise<number>;
   /**
    * The ids of the active admins, each row locked until the transaction `q` ends (`FOR UPDATE`), so two
@@ -41,7 +47,7 @@ export interface AdminRepository {
   recordLoginSuccess(id: number, q?: Queryable): Promise<void>;
 }
 
-const COLUMNS = `id, username, password_hash AS "passwordHash", active, created_at AS "createdAt",
+const COLUMNS = `id, username, password_hash AS "passwordHash", role, active, created_at AS "createdAt",
                  last_login_at AS "lastLoginAt", failed_logins AS "failedLogins", locked_until AS "lockedUntil"`;
 
 export class PgAdminRepository implements AdminRepository {
@@ -77,6 +83,11 @@ export class PgAdminRepository implements AdminRepository {
       `UPDATE admins SET password_hash = $2, failed_logins = 0, locked_until = NULL WHERE id = $1`,
       [id, passwordHash],
     );
+    return rowCount === 1;
+  }
+
+  async setRole(id: number, role: AdminRole, q: Queryable = this.db): Promise<boolean> {
+    const { rowCount } = await q.query('UPDATE admins SET role = $2 WHERE id = $1', [id, role]);
     return rowCount === 1;
   }
 
