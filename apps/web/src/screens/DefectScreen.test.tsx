@@ -1,3 +1,5 @@
+import { MappingContext } from '../app/mapping';
+import { catalogue } from './catalogue-fixture';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { defaultMapping, findings, totals, type Po } from '@m100/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -48,14 +50,16 @@ async function asLv1() {
   await store.getState().setView({ screen: 'defect' });
 }
 
-function renderDefect() {
+function renderDefect(index = mapping) {
   const po = store.getState().pos[0]!;
   render(
-    <AppStoreContext.Provider value={store}>
-      <ToastProvider>
-        <DefectScreen po={po} />
-      </ToastProvider>
-    </AppStoreContext.Provider>,
+    <MappingContext.Provider value={index}>
+      <AppStoreContext.Provider value={store}>
+        <ToastProvider>
+          <DefectScreen po={po} />
+        </ToastProvider>
+      </AppStoreContext.Provider>
+    </MappingContext.Provider>,
   );
 }
 
@@ -128,7 +132,7 @@ describe('command states (doc 05 §11.2)', () => {
     expect(screen.getByText(END_HINT)).toBeVisible();
     expect(button('END INSPECTION')).toHaveAccessibleDescription(END_HINT);
     expect(pill('QUARTER')).toBeEnabled();
-    expect(screen.getByText('Pilih area sepatu')).toBeVisible();
+    expect(screen.getByText('Pilih area')).toBeVisible();
     expect(screen.getByText(/PO 0903359388/).closest('p')).toHaveTextContent('REWORK');
 
     await openFamily();
@@ -398,7 +402,7 @@ describe('BACK, HOME, UNDO (FR-08)', () => {
     fireEvent.click(bar('BACK'));
     await waitFor(() => option('Lateral Quarter'));
     fireEvent.click(bar('BACK'));
-    await waitFor(() => screen.getByText('Pilih area sepatu'));
+    await waitFor(() => screen.getByText('Pilih area'));
     fireEvent.click(bar('BACK'));
     await waitFor(() => expect(store.getState().view.screen).toBe('home'));
   });
@@ -569,4 +573,68 @@ describe('NO DEFECT total, S6a (PSI lv.2, ADR-023)', () => {
     expect(screen.queryByRole('button', { name: 'Ubah NO DEFECT' })).not.toBeInTheDocument();
     expect(screen.getByText(EMPTY_HISTORY)).toBeVisible();
   });
+});
+
+describe('ADR-026 CTQ / FTW catalogue', () => {
+  it('opens Upper as a modal, records code and description, counts, cancels and goes BACK through the modal', async () => {
+    renderDefect(catalogue);
+    await startRework();
+    fireEvent.click(pill('300 UPPER'));
+    let modal = await screen.findByRole('dialog', { name: 'UPPER' });
+    fireEvent.click(within(modal).getByRole('button', { name: /UPPER STITCHING/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fireEvent.click(option('Stitch / Seam appearance'));
+    const row = await waitFor(() => option('WRONG STITCH LENGTH'));
+    expect(row).toHaveTextContent('320.01');
+    expect(row).toHaveTextContent('not 9-10 stitches/inch');
+    fireEvent.click(row);
+    await toast('+1 Defect');
+    expect(historyRows()[0]).toHaveTextContent('320.01');
+    expect(historyRows()[0]).toHaveTextContent('not 9-10 stitches/inch');
+    expect(pill('300 UPPER')).toHaveTextContent('1');
+    fireEvent.click(bar('BACK'));
+    await waitFor(() => option('Stitch / Seam appearance'));
+    fireEvent.click(bar('BACK'));
+    modal = await screen.findByRole('dialog', { name: 'UPPER' });
+    expect(within(modal).getByRole('button', { name: /UPPER STITCHING/ })).toHaveTextContent(/1$/);
+    fireEvent.click(within(modal).getByRole('button', { name: 'BATAL' }));
+    await waitFor(() => expect(pill('300 UPPER')).toHaveAttribute('aria-pressed', 'false'));
+  });
+
+  it('skips implicit sub-areas, records singleton 1400 and 360 directly and supports UNDO', async () => {
+    renderDefect(catalogue);
+    await startRework();
+    fireEvent.click(pill('100 PACKING AND LABELING'));
+    await waitFor(() => option('Inner box / Polybag'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(pill('1400 OTHER DEFECTS'));
+    await toast('+1 Defect');
+    expect(session().active?.defects.at(-1)?.defectId).toBe('1400');
+    expect(within(pick()).queryByRole('button')).not.toBeInTheDocument();
+    expect(historyRows()[0]?.querySelector('.m100-chip')).toBeNull();
+    fireEvent.click(bar('BACK'));
+    await waitFor(() => expect(store.getState().view.defectPath).toEqual(NO_PATH));
+    fireEvent.click(pill('300 UPPER'));
+    const modal = await screen.findByRole('dialog', { name: 'UPPER' });
+    fireEvent.click(within(modal).getByRole('button', { name: /OTHER DEFECTS/ }));
+    await waitFor(() => expect(session().active?.defects.at(-1)?.defectId).toBe('360'));
+    fireEvent.click(bar('UNDO'));
+    await toast('Defect terakhir dibatalkan');
+    expect(session().active?.defects.map((d) => d.defectId)).toEqual(['1400']);
+  });
+});
+
+it('keeps a branching CTQ list ready when its single-defect option records directly', async () => {
+  renderDefect(catalogue);
+  await startRework();
+  fireEvent.click(pill('300 UPPER'));
+  const modal = await screen.findByRole('dialog', { name: 'UPPER' });
+  fireEvent.click(within(modal).getByRole('button', { name: /UPPER STITCHING/ }));
+  fireEvent.click(await waitFor(() => option('Others')));
+  await waitFor(() => expect(session().active?.defects.at(-1)?.defectId).toBe('320.03'));
+  expect(option('Others')).toBeVisible();
+  fireEvent.click(option('Others'));
+  await waitFor(() => expect(session().active?.defects).toHaveLength(2));
+  fireEvent.click(bar('BACK'));
+  expect(await screen.findByRole('dialog', { name: 'UPPER' })).toBeVisible();
 });

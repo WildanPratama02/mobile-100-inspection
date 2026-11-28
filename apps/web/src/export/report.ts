@@ -52,6 +52,9 @@ export interface ExportDefect {
   no: number;
   defectId: DefectId;
   name: string;
+  description?: string | null;
+  ctqCode?: string;
+  ctqName?: string;
   /** `null`: no category (ADR-026). */
   classification: Classification | null;
   areas: string;
@@ -339,6 +342,13 @@ function buildReport(
       no: i + 1,
       defectId: row.defectId,
       name: defectOf(row.defectId).name,
+      ...(/^\d/.test(row.defectId)
+        ? {
+            description: defectOf(row.defectId).description ?? null,
+            ctqCode: defectOf(row.defectId).familyId,
+            ctqName: mapping.family(defectOf(row.defectId).familyId)?.name,
+          }
+        : {}),
       classification: row.classification,
       areas: areaLabels(row.areaIds, mapping),
       qty: row.qty,
@@ -367,4 +377,16 @@ function buildReport(
       : [],
     correction,
   };
+}
+
+/** Catalogue identity and threshold travel together in both export formats. */
+export function exportDefectText(defect: ExportDefect): string {
+  if (!/^\d/.test(defect.defectId)) return defect.name;
+  return [
+    defect.defectId + ' ' + defect.name,
+    defect.description,
+    [defect.ctqCode, defect.ctqName].filter(Boolean).join(' '),
+  ]
+    .filter(Boolean)
+    .join('\n');
 }

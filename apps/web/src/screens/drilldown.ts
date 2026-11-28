@@ -3,7 +3,7 @@
  * have exactly one option selected automatically and skipped by BACK and the breadcrumb (BR-08). Counts are of the
  * active inspection only (FR-07.6, AC-07.3). Everything here is pure.
  */
-import type { AreaId, Finding, MappingIndex, RecordedDefect } from '@m100/shared';
+import type { AreaId, AreaMapEntry, Finding, MappingIndex, RecordedDefect } from '@m100/shared';
 import type { DefectPath } from '../db/schema';
 
 export const NO_PATH: DefectPath = { areaId: null, subAreaId: null, familyId: null };
@@ -82,7 +82,10 @@ export function crumbs(mapping: MappingIndex, path: DefectPath): Crumb[] {
     });
   }
   if (subAreaId && familyId && !onlyFamily(mapping, subAreaId)) {
-    list.push({ label: mapping.family(familyId)?.name ?? familyId, path });
+    list.push({
+      label: `${/^\d/.test(familyId) ? familyId + ' ' : ''}${mapping.family(familyId)?.name ?? familyId}`,
+      path,
+    });
   }
   return list;
 }
@@ -123,5 +126,13 @@ export function historyPath(mapping: MappingIndex, f: Finding): string {
   const where = onlySubArea(mapping, f.areaId)
     ? area
     : `${area} › ${mapping.subArea(f.subAreaId)?.name ?? f.subAreaId}`;
-  return `${where} · ${mapping.family(f.familyId)?.name ?? f.familyId} · ${f.inspectionType}`;
+  return `${where} · ${/^\d/.test(f.familyId) ? f.familyId + ' ' : ''}${mapping.family(f.familyId)?.name ?? f.familyId} · ${f.inspectionType}`;
+}
+
+/** The last single-option level is an immediate tap in the FTW catalogue (BR-08). */
+export function singleDefect(mapping: MappingIndex, path: DefectPath): AreaMapEntry | null {
+  const { areaId, subAreaId, familyId } = path;
+  if (!areaId || !/^\d/.test(areaId) || !subAreaId || !familyId) return null;
+  const rows = mapping.defectsOf(subAreaId, familyId);
+  return rows.length === 1 ? { areaId, subAreaId, familyId, defectId: rows[0]!.id } : null;
 }

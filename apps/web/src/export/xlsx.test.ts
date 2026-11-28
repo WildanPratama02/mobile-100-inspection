@@ -191,3 +191,22 @@ describe('toXlsx (FR-12)', () => {
     expect(all).not.toContain('—');
   });
 });
+
+it('keeps FTW code, threshold and CTQ in the Excel defect cell', async () => {
+  const xml = await parts({
+    ...REPORT,
+    defects: [
+      {
+        ...REPORT.defects[0]!,
+        defectId: '320.01',
+        name: 'WRONG STITCH LENGTH',
+        description: 'not 9-10 stitches/inch',
+        ctqCode: '51.6',
+        ctqName: 'Stitch / Seam appearance',
+      },
+    ],
+  });
+  expect(text(xml)).toContain('320.01 WRONG STITCH LENGTH');
+  expect(text(xml)).toContain('not 9-10 stitches/inch');
+  expect(text(xml)).toContain('51.6 Stitch / Seam appearance');
+});

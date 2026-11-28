@@ -126,3 +126,32 @@ describe('counts and history', () => {
     );
   });
 });
+
+it('uses FTW thresholds, skips only implicit levels and counts every area and sub-area', async () => {
+  const { catalogue } = await import('./catalogue-fixture');
+  const { singleDefect } = await import('./drilldown');
+  const other = selectArea(catalogue, '1400');
+  expect(singleDefect(catalogue, other)).toEqual({
+    areaId: '1400',
+    subAreaId: '1400',
+    familyId: '51.14',
+    defectId: '1400',
+  });
+  expect(up(catalogue, other)).toEqual(NO_PATH);
+  const upper = selectFamily(selectSubArea(catalogue, '300', '320'), '51.6');
+  expect(crumbs(catalogue, upper).map((c) => c.label)).toEqual([
+    'UPPER',
+    'UPPER STITCHING',
+    '51.6 Stitch / Seam appearance',
+  ]);
+  const entries = ['320.01', '320.02', '100.02'].map((id) =>
+    catalogue.map.find((e) => e.defectId === id)!,
+  );
+  const recorded: RecordedDefect[] = entries.map((e) => ({
+    ...e,
+    inspectionType: 'REWORK',
+    at: '2026-11-28T00:00:00Z',
+  }));
+  expect(areaCounts(recorded)).toEqual({ 300: 2, 100: 1 });
+  expect(countWhere(recorded, { subAreaId: '320' })).toBe(2);
+});

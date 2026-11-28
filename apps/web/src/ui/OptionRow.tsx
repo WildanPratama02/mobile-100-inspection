@@ -5,6 +5,7 @@ import { Icon } from './Icon';
 export interface OptionRowProps {
   kind?: 'nav' | 'defect';
   title: string;
+  code?: string;
   sub?: string;
   count?: number;
   classification?: Classification;
@@ -18,6 +19,7 @@ export interface OptionRowProps {
 export function OptionRow({
   kind = 'nav',
   title,
+  code,
   sub,
   count,
   classification,
@@ -37,6 +39,7 @@ export function OptionRow({
       <span className="m100-row__t">
         {title}
         {sub ? <small>{sub}</small> : null}
+        {code ? <span className="m100-row__code">{code}</span> : null}
       </span>
       {kind === 'defect' && classification ? <Chip tone={classification} /> : null}
       {qty ? <span className="m100-row__q">{qty}</span> : null}

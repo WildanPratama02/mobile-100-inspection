@@ -5,7 +5,13 @@
  */
 import writeXlsxFile, { type Cell, type Row, type SheetData } from 'write-excel-file/browser';
 import { APP_NAME, formatDate } from '@m100/shared';
-import { correctionMark, NO_DEFECT_TEXT, type ExportReport, type ResultValue } from './report';
+import {
+  exportDefectText,
+  correctionMark,
+  NO_DEFECT_TEXT,
+  type ExportReport,
+  type ResultValue,
+} from './report';
 
 export const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -65,7 +71,7 @@ function summary(report: ExportReport): SheetData {
     for (const d of report.defects) {
       rows.push([
         cell(d.no),
-        cell(d.name),
+        { ...cell(exportDefectText(d)), wrap: true },
         cell(d.classification ?? '–'),
         count(d.qty),
         rate(d.rate),

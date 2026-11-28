@@ -5,6 +5,8 @@ export interface HistoryRowProps {
   head?: boolean;
   no?: number;
   name?: string;
+  code?: string;
+  description?: string | null;
   /** "Area › Sub-area · Family · TYPE" */
   path?: string;
   classification?: Classification;
@@ -19,6 +21,8 @@ export function HistoryRow({
   head,
   no,
   name,
+  code,
+  description,
   path,
   classification,
   qty,
@@ -48,7 +52,9 @@ export function HistoryRow({
     >
       <Cell className="m100-hist__no">{no}.</Cell>
       <Cell className="m100-hist__nm">
+        {code ? <span className="m100-row__code">{code} </span> : null}
         {name}
+        {description ? <small>{description}</small> : null}
         {path ? <small>{path}</small> : null}
       </Cell>
       <Cell>{classification != null ? <Chip tone={classification} /> : null}</Cell>

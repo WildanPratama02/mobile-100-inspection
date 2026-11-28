@@ -8,7 +8,13 @@
 import { jsPDF } from 'jspdf';
 import { autoTable, type RowInput, type UserOptions } from 'jspdf-autotable';
 import { APP_NAME, formatCount, formatRate } from '@m100/shared';
-import { correctionMark, EXPORT_TITLE, NO_DEFECT_TEXT, type ExportReport } from './report';
+import {
+  exportDefectText,
+  correctionMark,
+  EXPORT_TITLE,
+  NO_DEFECT_TEXT,
+  type ExportReport,
+} from './report';
 
 const PAGE_W = 210;
 const PAGE_H = 297;
@@ -149,7 +155,7 @@ export function toPdf(report: ExportReport, assets: PdfAssets): Blob {
         ? [[{ content: NO_DEFECT_TEXT, colSpan: 6 }]]
         : report.defects.map((d) => [
             d.no,
-            d.name,
+            exportDefectText(d),
             d.classification ?? '–',
             d.areas,
             formatCount(d.qty),

@@ -156,7 +156,7 @@ test('UNDO, BACK and the back gesture (FR-08)', async ({ page }) => {
   await bar(page, 'BACK').click();
   await expect(option(page, /^Lateral Quarter/)).toBeVisible();
   await page.goBack();
-  await expect(page.getByText('Pilih area sepatu')).toBeVisible();
+  await expect(page.getByText('Pilih area')).toBeVisible();
   await bar(page, 'BACK').click();
   await expect(page.getByRole('button', { name: 'INSPECTION', exact: true })).toBeVisible();
   await expect(page.getByText(/^Inspeksi berjalan\./)).toBeVisible();

@@ -1,3 +1,5 @@
+import { catalogue } from '../screens/catalogue-fixture';
+import { exportDefectText } from './report';
 import {
   buildSubmission,
   countingMode,
@@ -106,7 +108,10 @@ class Taps {
   private readonly events: SessionEvent[] = [];
   private readonly photos: Partial<Record<DefectId, PhotoRow>> = {};
 
-  constructor(private readonly mode: CountingMode = 'ENTERED') {}
+  constructor(
+    private readonly mode: CountingMode = 'ENTERED',
+    private readonly index = mapping,
+  ) {}
 
   private push(payload: SessionEventPayload): this {
     const seq = this.events.length + 1;
@@ -140,7 +145,7 @@ class Taps {
   }
   /** A defect in its first mapped area, or in `areaId` when given. */
   defect(defectId: DefectId, times = 1, areaId?: string) {
-    const entry = mapping.map.find(
+    const entry = this.index.map.find(
       (e) => e.defectId === defectId && (!areaId || e.areaId === areaId),
     )!;
     for (let i = 0; i < times; i++) this.push({ type: 'DEFECT', ...entry });
@@ -570,4 +575,26 @@ describe('exportReport (FR-12)', () => {
     exportReport(input(undefined, { session }));
     expect(JSON.stringify({ PO, session })).toBe(before);
   });
+});
+
+it('exports FTW identity, description and CTQ from a sealed catalogue submission', () => {
+  const taps = new Taps('ENTERED', catalogue)
+    .qtyInspection(2)
+    .rework()
+    .defect('320.01')
+    .end()
+    .bGrade()
+    .defect('100.02')
+    .end()
+    .approved(0);
+  const report = exportReport(input(taps, { mapping: catalogue, auth: LV1 }));
+  const row = report.defects.find((d) => d.defectId === '320.01')!;
+  expect(row).toMatchObject({
+    description: 'not 9-10 stitches/inch',
+    ctqCode: '51.6',
+    ctqName: 'Stitch / Seam appearance',
+    qty: 1,
+  });
+  expect(exportDefectText(row)).toContain('320.01 WRONG STITCH LENGTH');
+  expect(exportDefectText(row)).toContain('not 9-10 stitches/inch');
 });

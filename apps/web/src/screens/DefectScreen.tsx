@@ -1,5 +1,5 @@
 /**
- * S6 Defect screen (doc 05 §11): REWORK / B-GRADE (and NO DEFECT for PSI lv.2, ADR-021) above the shoe map and
+ * S6 Defect screen (doc 05 §11): REWORK / B-GRADE (and NO DEFECT for PSI lv.2, ADR-021) above the area grid and
  * END INSPECTION below it; on
  * the right the context line, breadcrumb, drill-down list, the current inspection's history and BACK / HOME /
  * UNDO. END INSPECTION is disabled until the current inspection has at least one defect (AC-06.3).
@@ -8,7 +8,7 @@
  * from `@m100/shared` (BR-01). A defect row flashes in the frame of the tap (AC-07.2, NFR-03); counts, history and
  * the toast follow once the tap is stored.
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   canAddPair,
   countingMode,
@@ -21,11 +21,15 @@ import {
   type RecordedDefect,
 } from '@m100/shared';
 import { useBackGesture } from '../app/useBackGesture';
-import { useMapping } from '../app/mapping';
+import { areaLabels, useMapping } from '../app/mapping';
+import { Overlay } from '../app/Overlay';
 import { useToast } from '../app/toastContext';
 import type { DefectPath, PoRow } from '../db/schema';
 import { useAppStore, type TapCommand, type TapResult } from '../state/store';
 import {
+  AreaGrid,
+  Button,
+  Dialog,
   BottomBar,
   Breadcrumb,
   Chip,
@@ -35,14 +39,8 @@ import {
   Notice,
   OptionRow,
   Pane,
-  SHOE_AREAS,
-  SHOE_AREAS_COMPACT,
-  ShoeMap,
-  minMapHeight,
   type Classification as ChipClassification,
   type CommandButtonProps,
-  type ShoeMapArea,
-  type ShoeMapAreaState,
 } from '../ui';
 import {
   NO_PATH,
@@ -57,12 +55,10 @@ import {
   selectSubArea,
   selectArea,
   up,
+  singleDefect,
 } from './drilldown';
 import { NoDefectDialog } from './NoDefectDialog';
 import './screens.css';
-
-/** The shoe photo in `public/` (design-system Shoe map image), precached with the app. */
-export const SHOE_SRC = '/erasebg-transformed.avif';
 
 const CHIP_TONE = {
   MINOR: 'minor',
@@ -91,27 +87,6 @@ function vibrate(): void {
   }
 }
 
-/** Below this map height the design-system docks would overlap or stick out, so the compact docks are used (U13). */
-const REGULAR_MIN_HEIGHT = minMapHeight(SHOE_AREAS);
-
-/**
- * The pill layout that fits the map as rendered (doc 05 U13). The map's size never depends on the layout, so the
- * choice can't flip back and forth. Without `ResizeObserver` the design-system docks stay.
- */
-function useShoeLayout(container: RefObject<HTMLElement | null>): ShoeMapArea[] {
-  const [compact, setCompact] = useState(false);
-  useLayoutEffect(() => {
-    const map = container.current?.firstElementChild;
-    if (!map || typeof ResizeObserver === 'undefined') return;
-    const update = () => setCompact(map.getBoundingClientRect().height < REGULAR_MIN_HEIGHT);
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(map);
-    return () => observer.disconnect();
-  }, [container]);
-  return compact ? SHOE_AREAS_COMPACT : SHOE_AREAS;
-}
-
 /** A flash to play once; `n` makes React mount the row again so the animation restarts on every tap. */
 interface Flash {
   key: string;
@@ -133,8 +108,6 @@ export function DefectScreen({ po }: DefectScreenProps) {
   const [optionFlash, setOptionFlash] = useState<Flash | null>(null);
   const [historyFlash, setHistoryFlash] = useState<Flash | null>(null);
   const historyRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<HTMLDivElement>(null);
-  const layout = useShoeLayout(mapRef);
   const endHintId = useId();
 
   const state = session?.state ?? emptySession(countingMode(level));
@@ -250,17 +223,24 @@ export function DefectScreen({ po }: DefectScreenProps) {
     !active ? (room ? 'idle' : 'disabled') : active.type === type ? 'active' : 'disabled';
 
   const counts = areaCounts(defects);
-  const areas: Record<string, ShoeMapAreaState> = {};
-  for (const a of SHOE_AREAS) {
-    areas[a.id] = {
-      selected: !!active && a.id === path.areaId,
-      count: counts[a.id],
-    };
-  }
+  const choose = (next: DefectPath) => {
+    const entry = singleDefect(mapping, next);
+    // A CTQ containing one defect is itself the tap target; keep its parent list ready for another tap.
+    go(
+      entry && mapping.familiesOf(entry.subAreaId).length > 1 ? { ...next, familyId: null } : next,
+    );
+    if (entry) record(entry);
+  };
+  const subAreaModal =
+    !!active &&
+    !!path.areaId &&
+    /^\d/.test(path.areaId) &&
+    !path.subAreaId &&
+    mapping.subAreasOf(path.areaId).length > 1;
 
   return (
     <main className="app-screen defect">
-      <Pane label="Sepatu" className="defect__shoe">
+      <Pane label="Area inspeksi" className="defect__shoe">
         <div className={tapped ? 'defect__cmds defect__cmds--three' : 'defect__cmds'}>
           <CommandButton
             mode="rework"
@@ -286,13 +266,18 @@ export function DefectScreen({ po }: DefectScreenProps) {
             ini. Tidak bisa menambah pasang lagi.
           </Notice>
         ) : null}
-        <div className="defect__map" ref={mapRef}>
-          <ShoeMap
-            src={SHOE_SRC}
-            layout={layout}
-            areas={areas}
+        <div className="defect__areas">
+          <AreaGrid
+            areas={mapping.areas}
+            selectedId={active ? path.areaId : null}
+            counts={counts}
             disabled={!active}
-            onSelect={(id) => go(selectArea(mapping, id))}
+            labelOf={(area) =>
+              /^\d/.test(area.id)
+                ? `${area.id} ${area.name}`
+                : areaLabels([area.id], mapping).toUpperCase()
+            }
+            onSelect={(id) => choose(selectArea(mapping, id))}
           />
         </div>
         <CommandButton
@@ -336,7 +321,7 @@ export function DefectScreen({ po }: DefectScreenProps) {
           path={path}
           defects={defects}
           flash={optionFlash}
-          onPath={go}
+          onPath={choose}
           onDefect={record}
         />
 
@@ -378,6 +363,8 @@ export function DefectScreen({ po }: DefectScreenProps) {
                     <HistoryRow
                       no={i + 1}
                       name={defect?.name ?? f.defectId}
+                      code={/^\d/.test(f.defectId) ? f.defectId : undefined}
+                      description={defect?.description}
                       path={historyPath(mapping, f)}
                       classification={(defect && toneOf(defect.classification)) ?? undefined}
                       qty={f.qty}
@@ -400,6 +387,29 @@ export function DefectScreen({ po }: DefectScreenProps) {
           ]}
         />
       </section>
+      {subAreaModal && path.areaId ? (
+        <Overlay onDismiss={() => go(NO_PATH)}>
+          <Dialog
+            title={mapping.area(path.areaId)?.name ?? path.areaId}
+            onClose={() => go(NO_PATH)}
+          >
+            <List>
+              {mapping.subAreasOf(path.areaId).map((sub) => (
+                <OptionRow
+                  key={sub.id}
+                  kind="nav"
+                  title={sub.name}
+                  code={sub.id}
+                  sub={`${defectCountOf(mapping, sub.id)} defect`}
+                  count={countWhere(defects, { subAreaId: sub.id }) || undefined}
+                  onClick={() => choose(selectSubArea(mapping, path.areaId!, sub.id))}
+                />
+              ))}
+            </List>
+            <Button onClick={() => go(NO_PATH)}>BATAL</Button>
+          </Dialog>
+        </Overlay>
+      ) : null}
       {noDefectOpen && noDefectRow ? (
         <NoDefectDialog
           po={po}
@@ -444,12 +454,14 @@ function DrillDown({ active, tapped, path, defects, flash, onPath, onDefect }: D
   } else if (level === 0 || !areaId) {
     content = (
       <Hint
-        title="Pilih area sepatu"
-        text="Sentuh salah satu area pada gambar sepatu. Defect yang tercatat ditandai angka biru."
+        title="Pilih area"
+        text="Sentuh salah satu area di sebelah kiri. Defect yang tercatat ditandai angka biru."
       />
     );
   } else if (level === 1 || !subAreaId) {
-    content = (
+    content = /^\d/.test(areaId) ? (
+      <Hint title="Pilih sub-area" text="Pilih sub-area pada dialog." />
+    ) : (
       <List>
         {mapping.subAreasOf(areaId).map((s) => (
           <OptionRow
@@ -471,12 +483,20 @@ function DrillDown({ active, tapped, path, defects, flash, onPath, onDefect }: D
             key={f.id}
             kind="nav"
             title={f.name}
+            code={/^\d/.test(f.id) ? f.id : undefined}
             sub={`${mapping.defectsOf(subAreaId, f.id).length} defect`}
             count={countWhere(defects, { subAreaId, familyId: f.id }) || undefined}
             onClick={() => onPath(selectFamily(path, f.id))}
           />
         ))}
       </List>
+    );
+  } else if (singleDefect(mapping, path)) {
+    content = (
+      <Hint
+        title="Catat defect"
+        text="Sentuh area lagi untuk mencatat defect berikutnya, atau gunakan BACK untuk memilih CTQ lain."
+      />
     );
   } else {
     content = (
@@ -488,6 +508,8 @@ function DrillDown({ active, tapped, path, defects, flash, onPath, onDefect }: D
               key={flashing ? `${d.id}#${flash.n}` : d.id}
               kind="defect"
               title={d.name}
+              code={/^\d/.test(d.id) ? d.id : undefined}
+              sub={d.description ?? undefined}
               classification={toneOf(d.classification) ?? undefined}
               qty={countWhere(defects, { subAreaId, defectId: d.id })}
               flash={flashing}

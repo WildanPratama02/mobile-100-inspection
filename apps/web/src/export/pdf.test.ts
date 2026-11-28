@@ -192,3 +192,23 @@ describe('toPdf (FR-12)', () => {
     expect(pdf.split(`(${EXPORT_TITLE})`).length - 1).toBe(pages);
   });
 });
+
+it('prints FTW code, threshold and CTQ in the PDF', async () => {
+  const pdf = await pdfText({
+    ...REPORT,
+    defects: [
+      {
+        ...REPORT.defects[0]!,
+        defectId: '320.01',
+        name: 'WRONG STITCH LENGTH',
+        description: 'not 9-10 stitches/inch',
+        ctqCode: '51.6',
+        ctqName: 'Stitch / Seam appearance',
+      },
+    ],
+  });
+  const text = drawn(pdf);
+  expect(text).toContain('320.01 WRONG STITCH LENGTH');
+  expect(text).toContain('not 9-10 stitches/inch');
+  expect(text).toContain('51.6 Stitch / Seam appearance');
+});

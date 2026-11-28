@@ -28,11 +28,28 @@ export async function crowdedPills(page: Page): Promise<string[]> {
     const pane = document.querySelector('.defect__shoe')!.getBoundingClientRect();
     const boxes = Array.from(
       pane ? document.querySelectorAll<HTMLElement>('.defect__shoe button') : [],
-    ).map((el) => ({
-      name: el.getAttribute('aria-label') ?? el.textContent?.trim() ?? '',
-      pill: el.classList.contains('m100-pill'),
-      r: el.getBoundingClientRect(),
-    }));
+    ).flatMap((el) => {
+      const raw = el.getBoundingClientRect();
+      const clip = el.classList.contains('m100-area-button')
+        ? el.closest('.defect__areas')?.getBoundingClientRect()
+        : null;
+      const r = clip
+        ? {
+            left: Math.max(raw.left, clip.left),
+            right: Math.min(raw.right, clip.right),
+            top: Math.max(raw.top, clip.top),
+            bottom: Math.min(raw.bottom, clip.bottom),
+          }
+        : raw;
+      if (r.right <= r.left || r.bottom <= r.top) return [];
+      return [
+        {
+          name: el.getAttribute('aria-label') ?? el.textContent?.trim() ?? '',
+          pill: el.classList.contains('m100-pill') || el.classList.contains('m100-area-button'),
+          r,
+        },
+      ];
+    });
     const problems: string[] = [];
     boxes.forEach((a, i) => {
       if (

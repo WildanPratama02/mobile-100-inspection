@@ -1,3 +1,4 @@
+export { AreaGrid, AreaButton } from './AreaGrid';
 // React port of the design-system components (design-system/components/index.d.ts, namespace M100).
 // Styles: import './ui/index.css' once at the app root.
 export { AreaPill, type AreaPillProps } from './AreaPill';

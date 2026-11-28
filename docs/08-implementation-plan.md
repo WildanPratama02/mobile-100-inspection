@@ -462,8 +462,10 @@ Split into two independently validated commits.
 
 ### T10.6 Tablet Defect screen
 Area buttons with counts and the Trefoil, the Upper modal, CTQ and FTW levels with description, code and category chip, breadcrumb; exports and the history with FTW code and description.
-- [ ] Vitest: drill-down skips the implicit sub-area and single-option levels (area 1400 records at once); counts per area and sub-area.
-- [ ] Playwright (`tablet-landscape`, 915 × 412, 800 × 1280): record a REWORK in 320 › 51.6 › 320.01 and a B-GRADE in 100 › 52.2 › 100.02; UNDO, BACK, reload; every target ≥ 44 × 44 px; a session with old-catalogue findings opened before the switch still shows and submits them.
+- [x] Vitest: drill-down skips the implicit sub-area and single-option levels (area 1400 records at once); counts per area and sub-area.
+- [x] Playwright (`tablet-landscape`, 915 × 412, 800 × 1280): record a REWORK in 320 › 51.6 › 320.01 and a B-GRADE in 100 › 52.2 › 100.02; UNDO, BACK, reload; every target ≥ 44 × 44 px; a session with old-catalogue findings opened before the switch still shows and submits them.
+
+As built: `AreaGrid` / `AreaButton` use the active sorted areas and token-coloured Trefoil; numeric catalogue sub-areas open in a modal. Single-defect CTQs record directly and leave their parent list ready; 1400 and 360 record without an extra choice. History and both export formats carry FTW code, description and CTQ. The bundled legacy lookup keeps pre-switch findings readable. Browser checks cover 1280 x 800, 915 x 412 and 800 x 1280, old-session submission, existing defect/export flows, and the PWA offline flow; SVG assets are now precached too.
 
 ### T10.7 Reports, regression and switch-over
 - [ ] `pnpm test`, `pnpm e2e`, `pnpm typecheck`, `pnpm lint` green; `pnpm release`.
