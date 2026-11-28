@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.10 — 19 Nov 2026 (ADR-024): admins correct a submitted PO as a new revision with a reason (FR-17, BR-07, AC-14.4); the PSI sees the correction on the tablet and exports use it (AC-12.5). 0.9.3 — 10 Nov 2026 (ADR-023): PSI lv.2 sets the NO DEFECT total with the number pad from the history row (FR-06, FR-08, FR-09, AC-09.3, BR-01); defect photo from the camera or the gallery (FR-10, AC-10.7). 0.9.2 — 10 Nov 2026: Home button ADD DEFECT renamed INSPECTION; UNDO repeats through the latest NO DEFECT taps (FR-08); NO DEFECT row in the history (FR-09). 0.9.1 — 10 Nov 2026: exports from the sealed submission, enabled after SUBMIT PO (FR-12, AC-12.1–12.4); HAPUS DATA DEFECT (AC-04.3). 0.9 — 30 Oct 2026 (ADR-022): ALL DEFECT and photos per defect, INSPECTION REWORK QTY, REWORK AND APPROVED (FR-16, BR-11), END INSPECTION requires a finding, template exports. v0.8 — 29 Oct 2026 (ADR-021): PSI lv.2 counts Qty Inspection with NO DEFECT and END INSPECTION again (A-Grade = NO DEFECT, upper limit); PSI lv.1 keeps FR-15; tablet data per factory and cell (AC-02.4); exports without Foto column and defect list (FR-12). v0.7 — Qty Inspection entered by the PSI, NO DEFECT removed, Qty A-Grade = Qty Inspection − Qty Defect (ADR-019 as revised 28 Oct 2026; FR-15, BR-01, BR-02, BR-10). v0.6: backend moved to PostgreSQL + photo store; admin screens added (ADR-018) |
+| Version | 0.11 — 28 Nov 2026 (ADR-026): adidas CTQ / FTW defect catalogue and area buttons (FR-07, AC-07.1), Super Admin with full master editing and layered delete (FR-14, AC-14.2, AC-14.5–14.8), catalogue import format, glossary. 0.10 — 19 Nov 2026 (ADR-024): admins correct a submitted PO as a new revision with a reason (FR-17, BR-07, AC-14.4); the PSI sees the correction on the tablet and exports use it (AC-12.5). 0.9.3 — 10 Nov 2026 (ADR-023): PSI lv.2 sets the NO DEFECT total with the number pad from the history row (FR-06, FR-08, FR-09, AC-09.3, BR-01); defect photo from the camera or the gallery (FR-10, AC-10.7). 0.9.2 — 10 Nov 2026: Home button ADD DEFECT renamed INSPECTION; UNDO repeats through the latest NO DEFECT taps (FR-08); NO DEFECT row in the history (FR-09). 0.9.1 — 10 Nov 2026: exports from the sealed submission, enabled after SUBMIT PO (FR-12, AC-12.1–12.4); HAPUS DATA DEFECT (AC-04.3). 0.9 — 30 Oct 2026 (ADR-022): ALL DEFECT and photos per defect, INSPECTION REWORK QTY, REWORK AND APPROVED (FR-16, BR-11), END INSPECTION requires a finding, template exports. v0.8 — 29 Oct 2026 (ADR-021): PSI lv.2 counts Qty Inspection with NO DEFECT and END INSPECTION again (A-Grade = NO DEFECT, upper limit); PSI lv.1 keeps FR-15; tablet data per factory and cell (AC-02.4); exports without Foto column and defect list (FR-12). v0.7 — Qty Inspection entered by the PSI, NO DEFECT removed, Qty A-Grade = Qty Inspection − Qty Defect (ADR-019 as revised 28 Oct 2026; FR-15, BR-01, BR-02, BR-10). v0.6: backend moved to PostgreSQL + photo store; admin screens added (ADR-018) |
 | Date | 30 Oct 2026 |
 | Owner | QIP Digital Team, PT Parkland World Indonesia |
 | Related | [00 Document Map](00-document-map.md), [07 Decision Log](07-decision-log.md), clickable prototype "Mobile 100% Inspection" v3 |
@@ -34,7 +34,8 @@ Today PSI record defects on paper during inspection and share them through a Wha
 | PSI lv.1 | Line inspector | `level` = `PSI lv.1` | Everything in §5, except attaching photos |
 | PSI lv.2 | Senior line inspector | `level` = `PSI lv.2` | Everything in §5, and **must** attach a photo to every defect with a finding before Submit PO or export |
 | Leader Quality | Reads results | — (not a tablet user) | Reads results through the admin app's submission list and CSV export, or database views (OQ-13) |
-| Admin | QIP Digital Team and designated maintainers | username + password (admin app) | Maintains PSI users, factories/cells, POs, defects and area map; views and exports submissions (read-only); manages admins; sees the audit log (FR-14). Tablets are registered by QIP Digital with server commands, not in the admin app |
+| Admin | QIP Digital Team and designated maintainers | username + password (admin app), role `admin` | Maintains PSI users, factories/cells, POs, defects and area map; views and exports submissions (read-only); manages admins; sees the audit log (FR-14). Tablets are registered by QIP Digital with server commands, not in the admin app |
+| Super Admin | Designated owners of the master data (ADR-026) | admin account with role `super_admin` | Everything an Admin does, plus edit every field of every master table (the defect catalogue included), delete (layered: unused rows removed, used rows archived), restore, and give or remove the Super Admin role (FR-14) |
 
 The PSI app has no admin features; admins use a separate web app (FR-14, ADR-018). On 15 Oct 2026 the old `USER_LIST` held 14 distinct PSI names: 6 at PSI lv.1 and 8 at PSI lv.2; they are the first import.
 
@@ -208,18 +209,19 @@ The defect screen has REWORK and B-GRADE buttons (and NO DEFECT for PSI lv.2, AD
 - AC-06.2 An active inspection survives HOME, switching to another screen, reloading or closing the app; returning to the defect screen shows it still active.
 - AC-06.3 END INSPECTION is disabled until the current inspection has at least one defect. UNDO of its last defect disables it again; UNDO of the empty start cancels a mistaken REWORK / B-GRADE inspection. Each start clears the current-inspection list; session totals stay on Home (ADR-022).
 
-### FR-07 Recording a defect (M)
+### FR-07 Recording a defect (M) — revised 28 Nov 2026, ADR-026
 
-1. The shoe diagram shows 12 areas: Tongue, Eyestay/Lace, Vamp, Toe Box, Branding/Treatment, Midsole, Inside, Collar, Heel, Outsole/Bonding, Quarter, General. An area can be tapped on its label or on the shoe.
-2. The right panel then lists, in turn: the area's **sub-areas**, the sub-area's **defect families**, and the family's **defects**, each with its classification. A level with only one option is skipped.
+1. The Defect screen shows the active **areas of the adidas FTW catalogue** as buttons under the grey adidas Trefoil logo: 100 PACKING AND LABELING, 200 INSIDE THE SHOE, 300 UPPER, 400 BOTTOM AND STOCKFITTING, 500 ASSEMBLING, 600 CLEATS AND SPIKES, 1100 SLIDES/SANDALS, 1200 KNITTING UPPER, 1300 NO SEW, 1400 OTHER DEFECTS.
+2. **UPPER** opens a modal with its **sub-areas** (310 UPPER MATERIALS, 320 UPPER STITCHING, 330 UPPER TREATMENTS, 340 UPPER APPEARANCE, 350 LACES / VELCROS / SPEED LACE, 360 OTHER DEFECTS). The right panel then lists the **CTQ classifications** of the area or sub-area, then the **FTW defects** of the chosen CTQ, each with its description, FTW code and category. A level with only one option is skipped (BR-08).
 3. Tapping a defect records one finding (BR-01) for the current area, sub-area and inspection type. The PSI can tap several defects, or the same defect several times, while the list stays open.
-4. The classification comes from the defect list; the PSI never chooses it (BR-03).
-5. A breadcrumb above the list shows the path (for example `QUARTER › MEDIAL QUARTER › STITCHING`). Tapping an earlier crumb goes back to that level.
-6. Each area label shows how many defects were recorded there in the active inspection.
+4. The category (MINOR, MAJOR, CRITICAL, or none for the Other Defects) comes from the catalogue; the PSI never chooses it (BR-03).
+5. A breadcrumb above the list shows the path (for example `UPPER › UPPER STITCHING › 51.6 Stitch / Seam appearance`). Tapping an earlier crumb goes back to that level.
+6. Each area button shows how many defects were recorded in that area in the active inspection.
 
-- AC-07.1 Area, sub-area, family and defect lists come from the area map in the database (`area_map`, ADR-009). Medial Quarter offers the same defects as Lateral Quarter.
+- AC-07.1 Areas, sub-areas, CTQ classifications and defects come from the catalogue in the database (`areas`, `sub_areas`, `families`, `defects`, `area_map`; ADR-026). An area without sub-areas goes straight to its CTQ list.
 - AC-07.2 Each tap gives visible feedback within 100 ms (row highlight and a short "+1 Defect" or "+1 Defect dan B-Grade" message) and a short vibration where supported.
 - AC-07.3 The defect row shows how many times it was tapped in the active inspection.
+- AC-07.4 Two defects with the same name (for example 200.01 and 200.02) are always told apart by their description and FTW code, on the list, in the history, in ALL DEFECT and in the exports.
 
 ### FR-08 BACK, HOME and UNDO (M)
 
@@ -334,15 +336,20 @@ A separate web app at `/admin/` for the administrators, on a laptop or tablet br
 1. **Sign in** with username and password; session 8 hours; 5 failed attempts lock the account for 10 minutes.
 2. **PSI users, factories, cells**: list, add, edit, deactivate (never delete). A name may exist at both levels.
 3. **POs**: search; **import** a CSV/XLSX with a dry run (counts of new / changed / invalid rows, errors by row) before applying; the import adds and updates by PO number and never deletes.
-4. **Defects and area map**: view; import the mapping workbook with the same dry run.
+4. **Defects and area map**: view; import the catalogue (doc 02 §5.1a: area, sub-area, CTQ, FTW code and classification, description, category; optional legacy map) with the same dry run, optionally archiving what is not in the file. A Super Admin edits every field (ADR-026).
 5. **Submissions (DataTable)**: list filtered by date, factory, cell, user, PO; open one with its findings and photos; export the filtered list to CSV; correct one (FR-17).
-6. **Admins**: add, reset password, deactivate.
+6. **Admins**: add, reset password, deactivate; a Super Admin gives or removes the Super Admin role.
 7. **Audit log**: who changed what and when, for every admin action and every server command.
+8. **Delete** (Super Admin, every master table): a row that no submission or other master row uses is removed; a used row is **archived** instead (hidden from tablets and lists, still shown on old submissions, restorable). Submissions are never deleted (AC-14.4).
 
 - AC-14.1 Every change to master data raises the master version, so tablets receive it within 30 minutes (AC-13.2) while open.
-- AC-14.2 A deactivated user, cell or PO no longer appears on tablets but stays on past submissions (they hold a snapshot).
+- AC-14.2 A deactivated or archived user, cell, PO, area, CTQ or defect no longer appears on tablets but stays on past submissions (they hold a snapshot).
 - AC-14.3 An import with any invalid row applies nothing; the report lists every invalid row.
 - AC-14.4 The Submissions list has no delete or void action. A submission is changed only by a correction (FR-17), which adds a revision and keeps the original (amended 19 Nov 2026, ADR-024).
+- AC-14.5 An Admin without the Super Admin role cannot edit codes, delete, restore or change roles (`403`), and does not see those buttons (ADR-026).
+- AC-14.6 Before a delete the admin app says whether the row will be removed or archived and why ("dipakai oleh N submission").
+- AC-14.7 There is always at least one active Super Admin; nobody removes their own role.
+- AC-14.8 Old submissions keep showing their old defects; reports also show each old defect as its mapped FTW defect (legacy map, ADR-026).
 
 ### FR-17 Correcting a submission (M) — added 19 Nov 2026, ADR-024
 
@@ -386,7 +393,7 @@ Detailed tables are in doc 02 (Data Design v2.3). In short, per Submit PO:
 | `submission_findings` | 1 per area + sub-area + defect + inspection type | Defect ID and name, area, sub-area, family, inspection type, classification, quantity |
 | `submission_photos` | 0–98 | One per defect with a finding for PSI lv.2: object key, SHA-256, size; the JPEG itself is in the photo store |
 
-Master data (`psi_users`, `factories`, `cells`, `pos`, `defects`, `areas`, `sub_areas`, `families`, `area_map`) is kept by admins (FR-14); the tablets read it through the API.
+Master data (`psi_users`, `factories`, `cells`, `pos`, `defects`, `areas`, `sub_areas`, `families`, `area_map`, `legacy_defect_map`) is kept by admins (FR-14); the tablets read it through the API.
 
 ## 9. Non-functional requirements
 
@@ -447,7 +454,13 @@ Master data (`psi_users`, `factories`, `cells`, `pos`, `defects`, `areas`, `sub_
 | B-Grade | Inspection type for a pair downgraded to B-Grade; each finding counts toward Qty B-Grade |
 | Rework | Inspection type for a pair that goes back for repair |
 | RFT | Right First Time = Pass Rate = Qty A-Grade ÷ Qty Inspection; for PSI lv.1 a findings-based operational metric, not a pair-based first-time yield; PSI lv.2 uses NO DEFECT ÷ Qty Inspection |
-| Area / Sub-area / Family | The three levels of the shoe defect map (for example Quarter / Medial Quarter / Stitching) |
+| Area / Sub-area | Inspection area of the adidas catalogue (code 100 … 1400) and, for UPPER only, its sub-areas (310 … 360) (ADR-026). Before ADR-026: places on the shoe map (A01–A12) |
+| CTQ classification | adidas CTQ Defect Code and Classification (`51.6 Stitch / Seam appearance`) grouping the defects; replaces the old "family" (ADR-026) |
+| FTW defect code | Identity of a defect in the adidas catalogue (`320.04`); old defects keep D001–D098 (ADR-009, ADR-026) |
+| Defect category | MINOR (AQL 2.5), MAJOR (AQL 1.5), CRITICAL (AQL 0), or none (Other Defects) |
+| Archive | The "delete" of a master row that submissions use: hidden from tablets and lists, kept for history, restorable (ADR-026) |
+| Super Admin | Admin role with full master editing, delete and restore (ADR-026) |
+| Legacy map | Link from each old defect D### to one FTW defect, for reports over old and new submissions (ADR-026) |
 | Outbox | Sealed sessions waiting on the tablet to be sent |
 | Admin | Person who maintains master data and reads submissions, through the admin web app |
 | Photo store | Where the JPEG photos are kept; the database holds only their keys |

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | 05 — UI/UX Flow and Screen Spec |
-| Version | v0.6 Draft, 19 Nov 2026 (ADR-024: admin corrections, A1c form and A1b history, "Dikoreksi admin" in S9, exports from a received correction, U18 amended, U23). v0.5 Draft, 30 Oct 2026; amended 10 Nov 2026 (§8.5: exports from the sealed submission, enabled only after SUBMIT PO, photo check at SUBMIT PO, Excel borders; §8.1, §8.4: HAPUS DATA DEFECT; Home button ADD DEFECT renamed INSPECTION; §11.1, §11.4: NO DEFECT history row and repeatable UNDO; ADR-023: §11.1, §11.2, §11.4, new §11.6 S6a NO DEFECT total with the number pad, §12.1, §12.2 photo from the camera or the gallery, §G copy) (ADR-022: PSI Inspection Report, ALL DEFECT and photos per defect, INSPECTION REWORK QTY, REWORK AND APPROVED number pad and BR-11 states, current-inspection list, guarded END INSPECTION, template exports). v0.4 Draft, 29 Oct 2026 (ADR-021: NO DEFECT back on S6 for PSI lv.2, Qty Inspection counted from taps for PSI lv.2 and not tappable on Home, upper limit with a notice, "Belum ada pasang diinspeksi" check, PO list per factory and cell, exports without Foto column and Daftar Defect, toast lets taps through). v0.3 Draft, 27–28 Oct 2026 (ADR-019: QTY INSPECTION entered on Home in the new S5b dialog, NO DEFECT removed from S6, U1 superseded, U20–U22; revised 28 Oct 2026: limits and A-Grade from Qty Defect, `0` / `0,0%` while not valid). v0.2, 20 Oct 2026: U1, U2, U10 confirmed; U13 compact shoe map; U14–U16 outbox and Submit PO; admin screens and U17–U19 added; synchronous submit, ADR-018 |
+| Version | v0.7 Draft, 28 Nov 2026 (ADR-026: S6 area buttons with the adidas Trefoil instead of the shoe map, UPPER sub-area modal, CTQ and FTW levels with description and category; A5 catalogue editor; Super Admin, layered delete, Arsip and restore in A2–A6; U13 retired, U24). v0.6 Draft, 19 Nov 2026 (ADR-024: admin corrections, A1c form and A1b history, "Dikoreksi admin" in S9, exports from a received correction, U18 amended, U23). v0.5 Draft, 30 Oct 2026; amended 10 Nov 2026 (§8.5: exports from the sealed submission, enabled only after SUBMIT PO, photo check at SUBMIT PO, Excel borders; §8.1, §8.4: HAPUS DATA DEFECT; Home button ADD DEFECT renamed INSPECTION; §11.1, §11.4: NO DEFECT history row and repeatable UNDO; ADR-023: §11.1, §11.2, §11.4, new §11.6 S6a NO DEFECT total with the number pad, §12.1, §12.2 photo from the camera or the gallery, §G copy) (ADR-022: PSI Inspection Report, ALL DEFECT and photos per defect, INSPECTION REWORK QTY, REWORK AND APPROVED number pad and BR-11 states, current-inspection list, guarded END INSPECTION, template exports). v0.4 Draft, 29 Oct 2026 (ADR-021: NO DEFECT back on S6 for PSI lv.2, Qty Inspection counted from taps for PSI lv.2 and not tappable on Home, upper limit with a notice, "Belum ada pasang diinspeksi" check, PO list per factory and cell, exports without Foto column and Daftar Defect, toast lets taps through). v0.3 Draft, 27–28 Oct 2026 (ADR-019: QTY INSPECTION entered on Home in the new S5b dialog, NO DEFECT removed from S6, U1 superseded, U20–U22; revised 28 Oct 2026: limits and A-Grade from Qty Defect, `0` / `0,0%` while not valid). v0.2, 20 Oct 2026: U1, U2, U10 confirmed; U13 compact shoe map; U14–U16 outbox and Submit PO; admin screens and U17–U19 added; synchronous submit, ADR-018 |
 | Inputs | PRD v0.10 (FR-01…FR-17, AC, BR, NFR), the clickable prototype (`reference/prototype/app.html`, layout and behavior only), Design System v45 (namespace `M100`), doc 03 §4 (tablet design), doc 04 §5–6, §8 (outbox, error codes, admin API) |
 | Used by | The coding agent in Phase 1 (offline PWA). Doc 06 gives the parts; this document says where each part goes and what it does. |
 
@@ -71,9 +71,9 @@ The same screens run in three layouts, chosen by the viewport (doc 06 "Responsiv
 
 | Layout | When | S3 Home | S6 Defect |
 |---|---|---|---|
-| **Regular** | landscape, height > 480 px | Header on top; below it a left PO column (≈ 22%) and a main area with ALL DEFECT and, on the right, the results box; the bottom row holds INSPECTION (wide), EXPORT PDF, EXPORT EXCEL, SUBMIT PO | Left: shoe map pane (≈ 56%). Right: command row, breadcrumb, drill-down list, history, bottom bar BACK / HOME / UNDO |
-| **Compact** | landscape, height ≤ 480 px | Same arrangement, smaller type and padding | Same arrangement; the shoe map uses the compact pill docks (U13) |
-| **Stacked** | portrait or width ≤ 640 px | Info strip, PO list as a horizontal strip, results box, ALL DEFECT, then a bottom bar | Shoe map on top, then command row, list, history; bottom bar fixed to the screen edge with the safe-area inset |
+| **Regular** | landscape, height > 480 px | Header on top; below it a left PO column (≈ 22%) and a main area with ALL DEFECT and, on the right, the results box; the bottom row holds INSPECTION (wide), EXPORT PDF, EXPORT EXCEL, SUBMIT PO | Left: area pane (≈ 56%, ADR-026). Right: command row, breadcrumb, drill-down list, history, bottom bar BACK / HOME / UNDO |
+| **Compact** | landscape, height ≤ 480 px | Same arrangement, smaller type and padding | Same arrangement; area buttons in a denser grid (U24) |
+| **Stacked** | portrait or width ≤ 640 px | Info strip, PO list as a horizontal strip, results box, ALL DEFECT, then a bottom bar | Area buttons on top, then command row, list, history; bottom bar fixed to the screen edge with the safe-area inset |
 
 The page never scrolls sideways. Long defect names wrap inside their row. Only the list areas scroll (PO list, ALL DEFECT with every defect, drill-down list, current-inspection history); the header, command row and bottom bars stay in place.
 
@@ -329,7 +329,7 @@ UNDO that cancels a REWORK start may lower the maximum below the saved value. Pr
 
 ## 11. S6 — Defect screen
 
-**Purpose.** Record defects tap by tap: start an inspection, choose area → sub-area → family → defect, undo, finish (FR-06…FR-09).
+**Purpose.** Record defects tap by tap: start an inspection, choose area → (sub-area for UPPER) → CTQ classification → FTW defect, undo, finish (FR-06…FR-09, ADR-026).
 
 Entered from Home with INSPECTION. Needs a selected PO.
 
@@ -340,9 +340,9 @@ Regular/Compact:
 ```
 ┌ Shoe pane (≈56%) ──────────────────┬ Side (≈44%) ───────────────────────┐
 │ [REWORK] [B-GRADE] [NO DEFECT*]    │ Context line: [REWORK]  PO … · Artikel · Model │
-│  ┌ ShoeMap (12 AreaPills + photo) ┐│ Breadcrumb                           │
-│  │                                ││ Drill-down list (OptionRow)          │
-│  └────────────────────────────────┘│ History (HistoryRow, own header)     │
+│  ┌ Area pane: Trefoil + 10 areas ─┐│ Breadcrumb                           │
+│  │ [100][200][300][400][500]      ││ Drill-down list (OptionRow)          │
+│  └ [600][1100][1200][1300][1400] ┘│ History (HistoryRow, own header)     │
 │ [ END INSPECTION ]                 │ [ BACK ] [ HOME ] [ UNDO ]           │
 └────────────────────────────────────┴──────────────────────────────────────┘
 ```
@@ -350,21 +350,21 @@ Regular/Compact:
 | Region | Components | Notes |
 |---|---|---|
 | Command row (above the shoe) | `CommandButton` mode `rework`, `bgrade`, `nodefect` | REWORK and B-GRADE always visible. \*NO DEFECT (`nodefect`) only for PSI lv.2 (ADR-021); the three share the row's width. PSI lv.1 has no NO DEFECT (ADR-019). When the pairs tapped reach the partial quantity / Qty Order (PSI lv.2), a `Notice warning` under the row: "Qty Inspection sudah {max} pasang, maksimum PO ini. Tidak bisa menambah pasang lagi." |
-| Shoe map | `ShoeMap` in a `Pane` | 12 area pills on the photo. Pill shows the count of defects recorded there in the active inspection (`CountBadge`, FR-07.6). The selected area is `accent`. |
-| END INSPECTION | `CommandButton mode="end"` | Full width under the shoe map. |
+| Area pane | `AreaGrid` (new, ADR-026) in a `Pane` | The grey adidas Trefoil (`design-system/assets/Logo Trefoil Adidas.svg`, decorative, `aria-hidden`, colour from a token, never a hex in the component) above a grid of the **active areas in `sort` order** (10 today), each an `AreaButton`: area code on the first line (mono), area name on the second, ≥ `--tap-min` both ways, `CountBadge` with the defects recorded in that area in the active inspection (FR-07.6). The selected area is `accent`. Disabled (grey) while no inspection is active. |
+| END INSPECTION | `CommandButton mode="end"` | Full width under the area pane. |
 | Context line | `Chip tone="rework"/"bgrade"`, text | Shows the active type chip, then "PO 0903359388 · Artikel · Model". |
 | Breadcrumb | `Breadcrumb` | Path of the current level; the last crumb is current; earlier crumbs are tappable (FR-07.5). |
 | Drill-down list | `List` of `OptionRow` | Level-dependent (11.3). |
 | History | header row `HistoryRow head`, rows `HistoryRow` | One row per area + sub-area + defect + inspection type (AC-09.2); the row just changed is highlighted and scrolled into view (AC-09.1). The list belongs to the **current inspection** and starts empty at each REWORK / B-GRADE start (ADR-022). **PSI lv.2, no inspection running** (10 Nov 2026): one row No `1`, name "NO DEFECT", path "A-Grade", no classification chip, Qty = the session's NO DEFECT pairs (Qty A-Grade); it flashes on every NO DEFECT tap, every saved total and every UNDO of one, and is hidden while REWORK / B-GRADE runs. **Since ADR-023** the row is always shown for PSI lv.2 with no inspection running, also with Qty `0`, and is a button (`HistoryRow onClick`, a new optional prop: the row renders as a `button`, at least `--tap-min` high, accessible label "Ubah NO DEFECT"); tapping it opens S6a (§11.6), also when the maximum is reached. Empty text: "Belum ada defect tercatat untuk inspeksi ini." for an inspection with no defect yet (PSI lv.1 with no inspection running: the same text). Home keeps the session-wide totals and ALL DEFECT; submitted findings still include every inspection. |
 | Bottom bar | `BottomBar` items BACK, HOME, UNDO | In Stacked the bar is fixed to the screen edge with the safe-area inset. |
 
-Stacked: shoe map on top (own aspect ratio), then command row, END INSPECTION, context, breadcrumb, list, history, bottom bar.
+Stacked: area pane on top (the grid wraps; Trefoil smaller), then command row, END INSPECTION, context, breadcrumb, list, history, bottom bar.
 
 ### 11.2 Command states
 
-| Situation | REWORK | B-GRADE | NO DEFECT (PSI lv.2) | END INSPECTION | Shoe map and list |
+| Situation | REWORK | B-GRADE | NO DEFECT (PSI lv.2) | END INSPECTION | Area buttons and list |
 |---|---|---|---|---|---|
-| **No active inspection** | idle | idle | idle | disabled | Pills and rows disabled; photo dimmed to half; right panel says "Mulai inspeksi" / PSI lv.1: "Pilih REWORK atau B-GRADE untuk mengaktifkan area dan defect. Pasang tanpa defect tidak perlu ditekan; isi QTY INSPECTION di Home." PSI lv.2: "Pilih REWORK atau B-GRADE untuk mengaktifkan area dan defect, atau NO DEFECT untuk pasang tanpa defect." |
+| **No active inspection** | idle | idle | idle | disabled | Area buttons and rows disabled; Trefoil dimmed to half; right panel says "Mulai inspeksi" / PSI lv.1: "Pilih REWORK atau B-GRADE untuk mengaktifkan area dan defect. Pasang tanpa defect tidak perlu ditekan; isi QTY INSPECTION di Home." PSI lv.2: "Pilih REWORK atau B-GRADE untuk mengaktifkan area dan defect, atau NO DEFECT untuk pasang tanpa defect." |
 | **REWORK active, no defect** | active | disabled | disabled | disabled | Enabled; hint "Catat minimal 1 defect sebelum END INSPECTION." |
 | **REWORK active, at least one defect** | active | disabled | disabled | enabled | Enabled |
 | **B-GRADE active, no defect** | disabled | active | disabled | disabled | Enabled; hint "Catat minimal 1 defect sebelum END INSPECTION." |
@@ -374,27 +374,30 @@ Stacked: shoe map on top (own aspect ratio), then command row, END INSPECTION, c
 
 BR-05: only one inspection at a time per PO. Starting one: toast "Inspeksi REWORK dimulai" / "Inspeksi B-GRADE dimulai". END INSPECTION: toast "Inspeksi selesai. N defect tercatat"; it is disabled until at least one finding exists in the current inspection (AC-06.3). UNDO of the last defect disables END again; UNDO of the empty start removes a mistaken inspection. Counting follows BR-01 and the shared engine in `packages/shared`; the UI never counts by itself. For PSI lv.2 an ended inspection adds one pair to Qty Inspection (ADR-021). Recording a defect never checks Qty Inspection (ADR-019 decision 6, ADR-021); if a new finding takes Qty Defect above it, Home shows the warning of §8.2.
 
-### 11.3 Drill-down
+### 11.3 Drill-down (ADR-026)
 
-Level 0 (no area chosen): the right panel shows the hint "Pilih area sepatu" and "Sentuh salah satu area pada gambar sepatu. Defect yang tercatat ditandai angka biru."
+Level 0 (no area chosen): the right panel shows the hint "Pilih area" and "Sentuh salah satu area di sebelah kiri. Defect yang tercatat ditandai angka biru."
 
-| Level | Shows | `OptionRow` |
-|---|---|---|
-| 1 Sub-areas of the area | name, sub-line "N defect", count of defects recorded in this sub-area in the active inspection | `kind="nav"` |
-| 2 Families of the sub-area | family name, count recorded, number of defects in the family | `kind="nav"` |
-| 3 Defects of the family | defect name (exact), classification `Chip`, tap count in the active inspection (accent box) | `kind="defect"` |
+| Level | Where | Shows | Component |
+|---|---|---|---|
+| 1 Sub-areas | **Modal** (`Dialog`), only for an area with more than one visible sub-area (today: 300 UPPER) | Title = area name; one `OptionRow kind="nav"` per sub-area: code + name, sub-line "N defect", count recorded in the active inspection. Tapping one closes the modal and opens level 2. `BATAL` closes it and leaves the area unselected | `Dialog`, `OptionRow` |
+| 2 CTQ classifications | Right panel | CTQ code (mono) + CTQ classification, count recorded, number of defects | `OptionRow kind="nav"` |
+| 3 FTW defects | Right panel | FTW defect name exactly as stored, **description as a second line** when present, FTW code (mono), category `Chip` (MINOR / MAJOR / CRITICAL; none for a defect without category), tap count in the active inspection (accent box) | `OptionRow kind="defect"` |
 
-- A level with exactly one option is skipped automatically, and BACK skips it too (BR-08).
-- Tapping an area, from the pill or the shoe, opens its level (selecting a different area replaces the path).
-- Tapping a defect row records one finding, flashes the row (`flash`), updates the shoe-pill count, the history and the Home values, vibrates (G9) and shows the toast "+1 Defect" (REWORK) or "+1 Defect dan B-Grade" (B-GRADE). The list stays open at the same scroll position (AC-07.3, FR-07.3).
-- The classification is shown, never chosen (BR-03).
-- Rows are disabled (grey) when no inspection is active.
+- An implicit sub-area (same code as its area, doc 02 §3.5) is never shown: tapping such an area opens level 2 directly.
+- A level with exactly one option is skipped automatically, and BACK skips it too (BR-08): area 1400 records defect 1400 at once; sub-area 360 records defect 360 at once.
+- Breadcrumb: `UPPER › UPPER STITCHING › 51.6 Stitch / Seam appearance` (area and sub-area names, then CTQ code and name); for an area without sub-areas `INSIDE THE SHOE › 51.4 Soiling`. Tapping UPPER in the breadcrumb opens the modal again.
+- Tapping another area button replaces the path (and opens the modal for UPPER).
+- Tapping a defect row records one finding, flashes the row (`flash`), updates the area count, the history and the Home values, vibrates (G9) and shows the toast "+1 Defect" (REWORK) or "+1 Defect dan B-Grade" (B-GRADE). The list stays open at the same scroll position (AC-07.3, FR-07.3).
+- The category is shown, never chosen (BR-03). Defects with the same name are told apart by their description and code; both are always visible on the row and in the history.
+- Rows and area buttons are disabled (grey) when no inspection is active.
+- Old-catalogue findings of a session started before the switch (ADR-026 decision 8) stay in the history with their stored name and can be undone; their area is shown by its stored name.
 
 ### 11.4 BACK, HOME, UNDO
 
 | Button | Behaviour | Message |
 |---|---|---|
-| BACK | One level up (defects → families → sub-areas → no area). At level 0, returns to Home (FR-08). | — |
+| BACK | One level up (FTW defects → CTQ → sub-area modal for UPPER, or no area) skipping levels that were skipped on the way in. At level 0, returns to Home (FR-08). | — |
 | HOME | Returns to Home. An active inspection stays active (AC-06.2). | — |
 | UNDO | Per FR-08: removes the last defect of the active inspection; with none, cancels the just-started inspection; after NO DEFECT (PSI lv.2), cancels one pair per UNDO, back through the latest consecutive NO DEFECT taps (a REWORK / B-GRADE start ends that run; repeatable since 10 Nov 2026); a NO DEFECT total saved in S6a is one step of that run and UNDO returns to the total before it (ADR-023); otherwise disabled. Never changes an entered Qty Inspection. | "Defect terakhir dibatalkan" / "Inspeksi dibatalkan" / "No Defect dibatalkan" / "Perubahan No Defect dibatalkan" (AC-08.1) |
 
@@ -599,7 +602,7 @@ Error `detail` texts come from the API as is (doc 04 §6).
 | `Toast`, `Notice` | G4, warnings and errors |
 | `OutboxItem` | S9 |
 | `POListItem`, `StatRow`, `Top5Row`, `PhotoButton` | S3 (the QTY INSPECTION `StatRow` uses the new optional prop `onClick`, U20); `StatRow` also in S8 |
-| `ShoeMap`, `AreaPill`, `Breadcrumb`, `OptionRow`, `HistoryRow` | S6 |
+| `AreaGrid`, `AreaButton` (new, ADR-026), `Breadcrumb`, `OptionRow`, `HistoryRow`, `Dialog` (UPPER sub-areas) | S6 (`ShoeMap`, `AreaPill`: UI kit only since ADR-026) |
 | `Pane`, `List`, `Icon` | everywhere |
 
 Layout containers written in the app (not in the design system): the Home grid, the Defect two-column split, the info strip, the Login two-column. They use tokens only.
@@ -620,13 +623,14 @@ Layout containers written in the app (not in the design system): the Home grid, 
 | U10 | A partial stays on the PO after SUBMIT PO. | A partial shipment is inspected in several rounds; ADR-013 does not say to clear it. Confirmed by the owner on 20 Oct 2026. |
 | U11 | HAPUS on a photo needs no confirmation. | The photo can be retaken at once; an extra dialog costs more than the mistake. |
 | U12 | The gear menu holds account, outbox, master data time and LOGOUT; "Reset data demo" from the prototype does not exist. | Demo only. |
-| U13 | **Decided 19 Oct 2026.** When the shoe map is drawn shorter than its pills need (about 473 px for the design-system docks), the app places the same 12 pills on a second set of docks spread over the whole height (`SHOE_AREAS_COMPACT`). Anchors, leader-line targets, labels and the image box stay as in the design system; the command row and END INSPECTION stay in place; nothing scrolls. | In Compact (a landscape screen 480 px or less tall) the design-system docks put 44 px pills 75/720 of the map apart, so they cover each other and the command buttons. Touch sizes must not shrink (G2). |
+| U13 | **Retired for S6 by U24 (ADR-026, 28 Nov 2026); kept for the UI kit's `ShoeMap`.** **Decided 19 Oct 2026.** When the shoe map is drawn shorter than its pills need (about 473 px for the design-system docks), the app places the same 12 pills on a second set of docks spread over the whole height (`SHOE_AREAS_COMPACT`). Anchors, leader-line targets, labels and the image box stay as in the design system; the command row and END INSPECTION stay in place; nothing scrolls. | In Compact (a landscape screen 480 px or less tall) the design-system docks put 44 px pills 75/720 of the map apart, so they cover each other and the command buttons. Touch sizes must not shrink (G2). |
 | U14 | **Decided 20 Oct 2026.** The outbox is shown per author: the header count and the S9 Pengiriman list hold only the logged-in PSI's submissions. Another PSI's waiting items stay on the tablet and are still sent with their author's token (doc 03 §4.4). | BR-09 and AC-02.3: a PSI never sees another PSI's data, and the outbox carries POs like the PO list does. |
 | U15 | **Decided 20 Oct 2026.** The waiting count is Menunggu + Mengirim. Gagal and Terkirim are not counted. | Both are still on their way; a Gagal item waits for an admin, not for the connection, and shows in S9 with its reason (AC-11.4). |
 | U16 | **Decided 20 Oct 2026.** In the Submit PO confirmation the summary takes two columns on a screen 480 px or less tall. | KIRIM stays on screen without scrolling in Compact. |
 | U17 | The admin app is a separate web app at `/admin/`, online only, with keyboard input allowed; it reuses tokens and the basic components but adds no new design-system component in release 1. | Administrators sit at a laptop; the tap-only rule exists for the line, not for the back office. |
 | U18 | Submissions are read-only in the admin app: no edit, delete or void. **Amended 19 Nov 2026 (ADR-024):** an admin corrects a submission with KOREKSI (§20.3, A1c), which adds a revision; there is still no delete or void. | BR-07; the owner chose to keep the admin app to master data, the inspection DataTable, admins and the audit log; corrections were added on 19 Nov 2026. |
 | U23 | **Decided 19 Nov 2026 (ADR-024).** The correction form is one page (A1c) with all parts, not a wizard; the reason is asked in the confirmation dialog, so it is written after the admin has seen every change. | One save per correction, one revision, one reason. |
+| U24 | **Decided 28 Nov 2026 (ADR-026).** The Defect screen shows the areas as buttons (`AreaGrid`, `AreaButton`) under the grey adidas Trefoil, not on a shoe photo; UPPER opens its sub-areas in a modal; the right panel lists CTQ classifications, then FTW defects with description, code and category. In Compact the grid has more columns and smaller type, never smaller targets. U13 (compact pill docks) no longer applies to S6. | The adidas areas (Packing, Inside, Upper, Bottom, …) are inspection areas, not places on a photo; the owner chose buttons and the Trefoil. |
 | U19 | Tablets are registered with server commands (`device:add`), not in the admin app; the audit log still records them. | Owner decision 20 Oct 2026; fewer screens in release 1. |
 | U20 | **Decided 27 Oct 2026 (ADR-019).** QTY INSPECTION is edited by tapping its row in the results box. `StatRow` gets an optional `onClick`: the row then renders as a button (≥ 44 px, `row-min`), shows an edit `Icon` after the value and has the accessible label "Ubah Qty Inspection". The other six rows stay read-only. | The number sits where the PSI reads it; no extra button in the crowded bottom row. The owner chose "Home, editable until SUBMIT PO". |
 | U21 | **Decided 27 Oct 2026 (ADR-019).** `NumberPad` gets an optional `min` (default 1); below it the readout turns `danger` with "Minimal {min} pasang". | The lower limit of Qty Inspection is Qty Defect (BR-10), not always 1. |
@@ -675,7 +679,7 @@ Errors are shown at the field with the API's messages (same rules and texts as d
 
 ### 20.4 A2 — PSI users, A3 — Factories & cells
 
-Table with `Nama`, `Level`, `Aktif`, search box; `TAMBAH` opens a `Dialog` (name, level select). Edit toggles `Aktif` or corrects the name. No delete. A name may appear at both levels (separate rows). Duplicate name + level → `Notice` "Nama dan level ini sudah ada." (`CONFLICT`). Factories and cells: two linked tables (cells filter by the chosen factory), same add/edit/deactivate behaviour. A saved change shows `Toast` "Disimpan. Tablet menerima perubahan dalam 30 menit." (AC-14.1).
+Table with `Nama`, `Level`, `Aktif`, search box; `TAMBAH` opens a `Dialog` (name, level select). Edit toggles `Aktif` or corrects the name. Delete only for a Super Admin, layered (§20.5 delete dialog, ADR-026). A name may appear at both levels (separate rows). Duplicate name + level → `Notice` "Nama dan level ini sudah ada." (`CONFLICT`). Factories and cells: two linked tables (cells filter by the chosen factory), same add/edit/deactivate behaviour. A saved change shows `Toast` "Disimpan. Tablet menerima perubahan dalam 30 menit." (AC-14.1).
 
 ### 20.5 A4 — POs, A5 — Defects & area map
 
@@ -685,11 +689,13 @@ Table with `Nama`, `Level`, `Aktif`, search box; `TAMBAH` opens a `Dialog` (name
 2. **Report**: counts (dibaca, baru, diubah, dilewati) and a table of errors by row; `Terapkan` is disabled while any error exists (AC-14.3).
 3. `Terapkan` uploads with `dryRun=false` → `Toast` with the counts.
 
-**Defects & area map.** Read-mostly: tabs for Defects (D001–D098: name exactly as in the list, severity, CTQ), Areas / sub-areas / families, and the Map (area → sub-area → family → defect). Changes happen by importing the mapping workbook with the same 3-step flow; individual defect names are not editable in release 1.
+**Defects & area map** (ADR-026). Tabs: **Defects** (FTW code, name exactly as stored, description, category with its AQL, CTQ code and classification, area / sub-area, Aktif), **Area & Sub-Area** (code, name, sort, Aktif), **CTQ** (code, classification, number of defects), **Legacy Map** (D###, old name, FTW code, FTW name) and **Import**. Every table has search and the filter **Arsip** (shows archived rows, marked with a grey `Chip` "Arsip"). An **admin** sees the tables and can toggle `Aktif` of a defect or a map row. A **Super Admin** also gets `TAMBAH`, `UBAH` (a `Dialog` with every field; the code field is read-only when the row is in use, with the hint "Kode tidak bisa diubah karena sudah dipakai submission."), `HAPUS` and, on archived rows, `PULIHKAN`. The import uses the 3-step flow with the checkbox **Arsipkan yang tidak ada di file** (off by default); its report lists the rows to be archived. `UNDUH TEMPLATE` downloads the import template (doc 02 §5.1a).
+
+**Delete dialog** (A2–A5, Super Admin only). `HAPUS` first asks the server what will happen (`/usage`) and shows one of two `Dialog`s: unused — "Hapus {jenis} {kode/nama}? Data ini belum pernah dipakai dan akan dihapus permanen." with `HAPUS` (`danger`) and `BATAL`; used — "{Jenis} {kode/nama} dipakai oleh {n} submission. Data tidak dihapus, tetapi diarsipkan: tidak muncul di tablet dan daftar, tetap tampil di submission lama. Bisa dipulihkan." with `ARSIPKAN` and `BATAL`. Result toasts: "Dihapus." / "Diarsipkan." / "Dipulihkan (nonaktif).". The same `HAPUS` / `PULIHKAN` and the Arsip filter are on A2 (PSI users), A3 (factories, cells) and A4 (POs) for a Super Admin.
 
 ### 20.6 A6 — Admins, A7 — Audit log
 
-Admins: username, last login, active; add (username + initial password ≥ 10 characters), reset password, deactivate; an admin cannot deactivate themselves or the last active admin. Audit log: read-only table (time, admin, action, target, summary) with filters for date and admin; no edit, no export in release 1.
+Admins: username, **role** (`Admin` / `Super Admin` chip), last login, active; add (username + initial password ≥ 10 characters + role, role only for a Super Admin), reset password, deactivate; an admin cannot deactivate themselves or the last active admin. A Super Admin can change another admin's role; the last active Super Admin cannot lose the role ("Harus ada minimal satu Super Admin aktif."). An action beyond the role shows `Notice danger` "Hanya Super Admin yang dapat melakukan ini." (`FORBIDDEN`); buttons a role cannot use are not shown. Audit log: read-only table (time, admin, action, target, summary) with filters for date and admin; no edit, no export in release 1.
 
 ### 20.8 Copy and states
 

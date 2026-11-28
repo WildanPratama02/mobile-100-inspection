@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Version | 2.4 — 19 Nov 2026 (ADR-024): admin corrections as revisions (§8, §8.1), the tablet reads corrections of its own submissions (§3, §3.4), `REVISION_CONFLICT`, A20. 2.3 — 30 Oct 2026 (ADR-022): `counts.reworkApproved`, `photoRule`, per-defect photos, 100 MB body limit, admin detail and CSV fields. v2.2 — 29 Oct 2026: PSI lv.2 sends `counts.noDefect` again (tapped counts, ADR-021); tapped counts above the partial quantity / `ORDER QTY` are refused (§4.1, §4.2 rule 3, A18). 2.1 — 27 Oct 2026: `counts.qtyInspection` entered by the PSI, `noDefect` only for sessions sealed before the update (ADR-019, §4.1, §4.2, A17). v2.0 — 20 Oct 2026, rewritten for ADR-018 (PostgreSQL and object storage). v1.x (Google Sheets) is superseded |
-| Date | 19 Nov 2026 |
+| Version | 2.5 — 28 Nov 2026 (ADR-026): adidas CTQ / FTW catalogue in `/master-data` (§3.2) and in the IDs of a finding (§4.2), `FORBIDDEN`, admin editing with roles, layered delete, archive and restore, legacy map, catalogue import options (§8.2). 2.4 — 19 Nov 2026 (ADR-024): admin corrections as revisions (§8, §8.1), the tablet reads corrections of its own submissions (§3, §3.4), `REVISION_CONFLICT`, A20. 2.3 — 30 Oct 2026 (ADR-022): `counts.reworkApproved`, `photoRule`, per-defect photos, 100 MB body limit, admin detail and CSV fields. v2.2 — 29 Oct 2026: PSI lv.2 sends `counts.noDefect` again (tapped counts, ADR-021); tapped counts above the partial quantity / `ORDER QTY` are refused (§4.1, §4.2 rule 3, A18). 2.1 — 27 Oct 2026: `counts.qtyInspection` entered by the PSI, `noDefect` only for sessions sealed before the update (ADR-019, §4.1, §4.2, A17). v2.0 — 20 Oct 2026, rewritten for ADR-018 (PostgreSQL and object storage). v1.x (Google Sheets) is superseded |
+| Date | 28 Nov 2026 |
 | Machine-readable spec | [`04-openapi.yaml`](04-openapi.yaml) (OpenAPI 3.1) |
-| Related | [01 PRD](01-prd.md) FR-01, FR-03, FR-11, FR-13, FR-14, FR-16, FR-17; [02 Data Design](02-data-design.md); [07 Decision Log](07-decision-log.md) ADR-006, 008, 013, 014, 018, 019, 021, 022, 023 |
+| Related | [01 PRD](01-prd.md) FR-01, FR-03, FR-11, FR-13, FR-14, FR-16, FR-17; [02 Data Design](02-data-design.md); [07 Decision Log](07-decision-log.md) ADR-006, 008, 013, 014, 018, 019, 021, 022, 023, 024, 026 |
 
 This document explains the rules behind the OpenAPI file: who may call what, what the API checks, and how the tablet must react to each answer. Where the two disagree, `04-openapi.yaml` is corrected to match this text. Two audiences use the API: the **tablet app** (§2–§7) and the **admin web app** (§8).
 
@@ -59,7 +59,7 @@ The API checks that an **active** (`username`, `level`) exists in `psi_users` an
 
 ### 3.2 `GET /master-data`
 
-One document with everything the tablet needs offline. The tablet sends `If-None-Match` with the version it holds; `304` means its copy is current. The ETag is the database's `master_version` (doc 02 §3), which changes in the same transaction as any master edit, so tablets pick up an admin's change at their next refresh (at most 30 minutes, AC-13.2). Only active rows are included; `factories` lists only `F <number>` factories. Size today: about 63 KB uncompressed, ~7 KB gzipped.
+One document with everything the tablet needs offline. The tablet sends `If-None-Match` with the version it holds; `304` means its copy is current. The ETag is the database's `master_version` (doc 02 §3), which changes in the same transaction as any master edit, so tablets pick up an admin's change at their next refresh (at most 30 minutes, AC-13.2). Only active rows are included (archived rows are never active); `factories` lists only `F <number>` factories. Since ADR-026 a defect carries `description` (string or null) and `severity` may be `null` (no category); `families` are the CTQ classifications (`id` = CTQ code); `subAreas` include the implicit sub-area of an area without sub-areas (same code as the area), which the tablet does not show. Size today: about 63 KB uncompressed, ~7 KB gzipped.
 
 ### 3.3 `GET /pos`
 
@@ -139,7 +139,7 @@ All failures are collected and returned together as one `422 VALIDATION_FAILED` 
    - the API applies these rules itself, from the request and the PO in the database; it never relies on the tablet having checked them. The request carries no totals: the API computes them (§4.1) and the database checks them again in the same transaction (doc 02 §4.1, §6.3);
    - with `noDefect` (tapped counts, §4.1): `rework + bGrade + noDefect` ≥ 1 ("Qty Inspection 0: belum ada inspeksi."), and ≤ `partial.qty` when `partial` is present, otherwise ≤ the PO's `ORDER QTY` ("Qty Inspection maksimal {n} pasang.", ADR-021; path `counts`).
    - when `counts.reworkApproved` is present: integer, ≥ 0, ≤ `counts.rework` (BR-11); failure returns `422 VALIDATION_FAILED`, `errors[].path = 'counts.reworkApproved'`, `errors[].code = 'INVALID'`, with the applicable limit in the message. Missing is allowed for older sealed payload compatibility (§4.1); the tablet sends 0 for an empty new input.
-4. Each finding: `qty` ≥ 1; `defectId` exists in `defects`; `subAreaId` belongs to `areaId`; if `inspectionType` is `REWORK` then `counts.rework` ≥ 1, and likewise for `B-GRADE`. The defect must be mapped to that sub-area in `area_map`, *or* have been mapped there when the session was recorded: a finding is not rejected because the map changed after the PSI tapped it (a deactivated map row is still accepted; a defect id that no longer exists in `defects` is not).
+4. Each finding: `qty` ≥ 1; `defectId` exists in `defects` (an FTW code such as `320.04`, or `D###` of the old catalogue, ADR-026; photo parts are named `photo_<defectId>`, e.g. `photo_320.04`); `subAreaId` belongs to `areaId`; if `inspectionType` is `REWORK` then `counts.rework` ≥ 1, and likewise for `B-GRADE`. The defect must be mapped to that sub-area in `area_map`, *or* have been mapped there when the session was recorded: a finding is not rejected because the map changed after the PSI tapped it (a deactivated map row is still accepted; a defect id that no longer exists in `defects` is not).
 5. No two findings share (`inspectionType`, `areaId`, `subAreaId`, `defectId`).
 6. `partial`, if present: `number` 1–99, `qty` 1 … the PO's `ORDER QTY`.
 7. Photos (ADR-022):
@@ -205,7 +205,7 @@ The request timeout on the tablet is 60 seconds (weak Wi-Fi, up to 98 photos). T
 | `INTERNAL` | 500 | yes | Terjadi kesalahan server. Data tetap tersimpan di tablet. |
 | `NOT_FOUND` | 404 | no | — (a correction photo that is not the tablet's or no longer current; the tablet asks for the corrections again) |
 
-Admin-only codes (§8): `ADMIN_AUTH_REQUIRED` 401, `ADMIN_LOGIN_FAILED` 401, `ADMIN_LOCKED` 423, `NOT_FOUND` 404, `CONFLICT` 409 (duplicate natural key, or a revision id repeated with other bytes), `REVISION_CONFLICT` 409 (another admin saved a correction of this submission first: "Submission ini baru saja dikoreksi admin lain. Muat ulang lalu ulangi koreksi."), `IMPORT_INVALID` 422 (with a row-level `errors` list).
+Admin-only codes (§8): `ADMIN_AUTH_REQUIRED` 401, `ADMIN_LOGIN_FAILED` 401, `ADMIN_LOCKED` 423, `NOT_FOUND` 404, `CONFLICT` 409 (duplicate natural key, or a revision id repeated with other bytes), `REVISION_CONFLICT` 409 (another admin saved a correction of this submission first: "Submission ini baru saja dikoreksi admin lain. Muat ulang lalu ulangi koreksi."), `IMPORT_INVALID` 422 (with a row-level `errors` list), `FORBIDDEN` 403 (the action needs the `super_admin` role, ADR-026: "Hanya Super Admin yang dapat melakukan ini."), `IN_USE` 409 (an ID change of a row in use, or removing the last active super_admin; the `detail` names the reason).
 
 ## 7. Limits
 
@@ -223,7 +223,7 @@ Admin-only codes (§8): `ADMIN_AUTH_REQUIRED` 401, `ADMIN_LOGIN_FAILED` 401, `AD
 
 ## 8. Admin API
 
-Used only by the admin web app (doc 05 §20), in a desktop browser. Cookie auth as in §2; JSON in and out except the imports and the correction (multipart) and the CSV export. Every change writes an `audit_log` row (doc 02 §5.3) with the old and new values of the changed fields, and every master-data change (POs included) bumps `master_version` in the same transaction; a change that changes nothing writes nothing. A duplicate natural key is `409 CONFLICT`. Rows are deactivated, never deleted.
+Used only by the admin web app (doc 05 §20), in a desktop browser. Cookie auth as in §2; JSON in and out except the imports and the correction (multipart) and the CSV export. Every change writes an `audit_log` row (doc 02 §5.3) with the old and new values of the changed fields, and every master-data change (POs included) bumps `master_version` in the same transaction; a change that changes nothing writes nothing. A duplicate natural key is `409 CONFLICT`. Since ADR-026 master rows can also be deleted by a Super Admin, layered: an unused row is removed, a used one archived (§8.2, doc 02 §5.2).
 
 | Method and path | Purpose |
 |---|---|
@@ -243,6 +243,22 @@ Used only by the admin web app (doc 05 §20), in a desktop browser. Cookie auth 
 | `GET /admin/submissions/export.csv?…` | The list's filters, one row per submission, with the Top 5 as columns (§10 A14) |
 | `GET/POST/PATCH /admin/admins` | List, add, deactivate, reactivate, reset a password (§10 A15) |
 | `GET /admin/audit-log?from=&to=&actor=&page=` | Read-only, 50 per page, newest first (§10 A16) |
+
+### 8.2 Super Admin: editing, delete, archive, restore (ADR-026)
+
+Every endpoint below needs `role = super_admin`; an `admin` gets `403 FORBIDDEN`. `{entity}` is one of `psi-users`, `factories`, `cells`, `pos`, `areas`, `sub-areas`, `ctq`, `defects`, `area-map`, `legacy-map`.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /admin/{entity}?archived=true` | Include archived rows (each row carries `archivedAt`, `archivedBy`) |
+| `GET /admin/{entity}/{id}/usage` | `{ inUse, submissions, revisions, masterRows, action: 'delete' | 'archive' }`: what a delete will do, for the confirmation dialog |
+| `POST /admin/{entity}`, `PATCH /admin/{entity}/{id}` | Add; edit every field. A changed `id` of a row in use is `409 IN_USE` |
+| `DELETE /admin/{entity}/{id}` | Layered delete: `200 { action: 'deleted' }` or `200 { action: 'archived', usage }` |
+| `POST /admin/{entity}/{id}/restore` | Clears the archive; the row stays inactive |
+| `POST /admin/area-map/import?dryRun=&archiveMissing=` | Catalogue import (doc 02 §5.1a); `archiveMissing=true` archives rows not in the file and the dry run lists them |
+| `PATCH /admin/admins/{id}` with `role` | Give or remove `super_admin`; not the caller's own role; never the last active one (`409 IN_USE`) |
+
+`GET /admin/me` returns `role`. Defects carry `description`, `severity` (nullable), `ctqCode`, `ctqCategory`; the submission detail and the CSV carry each finding's `defectDescription` and the catalogue columns of doc 02 §8. Each change writes one `audit_log` row and bumps `master_version` when tablets download the entity.
 
 No admin endpoint deletes, voids or updates a submission (AC-14.4): a correction only adds a revision (§8.1), and the database refuses an UPDATE or DELETE anyway (doc 02 §4.1, §4.4). Reading a submission, a photo or the export writes no `audit_log` row; the log records changes.
 

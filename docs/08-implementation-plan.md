@@ -4,7 +4,7 @@
 |---|---|
 | Status | **Draft.** Rewritten for PostgreSQL + photo store + admin app (ADR-018). Phases 0–4 are ready to build (docs 01–05, 07 exist). HTTPS (ADR-016) and the server (Windows, QIP Digital) are decided. The photo store is a plain folder for release 1 (TQ-6 decided); open before Phase 4: the server pre-checks (TQ-5). v0.6 adds Phase 5: Qty Inspection entered by the PSI (ADR-019). Tasks of Phases 0–3b that mention NO DEFECT or the ADR-008 table describe what was built then; Phase 5 changes it. |
 | Executed by | Claude Code, one task per session, following `CLAUDE.md` |
-| Last updated | 27 Oct 2026 |
+| Last updated | 28 Nov 2026 (Phase 10, ADR-026) |
 
 ## How to use this plan
 
@@ -412,3 +412,51 @@ Dexie version 4 (`corrections`, `correctionPhotos`); the correction check in the
 
 ### T9.6 Load and regression
 - [ ] `pnpm test`, `pnpm e2e`, `pnpm typecheck`, `pnpm lint` green; `pnpm test:load` (quick settings) passes with the correction check of 50 tablets running.
+
+## Phase 10 — adidas CTQ / FTW defect catalogue, area buttons, Super Admin (ADR-026) · Planned 28 Nov 2026
+
+A change request of 28 Nov 2026 (ADR-026). Spec: ADR-026; the PRD, doc 02, doc 03, doc 04 and doc 05 sections are written in T10.1 before any code. Source data: `reference/mapping/defect-ctq.md` (catalogue) and `reference/mapping/legacy-defect-map.csv` (D### → FTW). One branch (`phase-10-ctq-catalogue`), one database migration (`0009`), one release. Order: T10.1 → T10.2 → T10.3 → T10.4 → T10.5 / T10.6 → T10.7. The catalogue is switched on the server only after T10.7 passes, at a shift change (ADR-026 decision 8).
+
+### T10.1 Docs (ADR-026)
+Bring every spec in line with ADR-026 before code; no code in this task.
+- [x] ADR-026 written and accepted; ADR-009 amended; ADR-025 and ADR-026 in the index.
+- [x] PRD v0.11: FR-07 (area buttons, CTQ, FTW, description), FR-14 (Super Admin, layered delete, import format), AC-14.2, AC-14.5–14.8, glossary (FTW code, CTQ classification, Defect Category, Archive, Super Admin).
+- [x] Doc 03 v0.8: §4 drill-down and the two bundled catalogues, §5 `RoleGuard` and `MasterUsage`.
+- [x] Doc 02 v2.5: §3.4 defects, §3.5 areas / sub-areas / CTQ / map, §3.6 legacy map, §5.1 import format, §5.2 administration with roles, §5.3 `admins.role`, `archived_*`, §7 photo key example, §8 catalogue columns, migration 0009.
+- [x] Doc 04 v2.5: §3.2 master-data document (description, nullable category), §4.2 ID formats, §6 `FORBIDDEN`, §8 admin endpoints (edit, delete / archive / restore, legacy map, roles, import options).
+- [x] Doc 05 v0.7: §11 Defect screen (area buttons, Trefoil, Upper modal, CTQ and FTW levels), §15 copy, §20.5 A5 editor, §20.6 roles, delete and archive dialogs.
+- [x] `CLAUDE.md`: the `ShoeMap` rule, defect identity rule 7, master data delete in rule 2, the reading table.
+- [x] Source data: `reference/mapping/defect-ctq.md`, `reference/mapping/legacy-defect-map.csv` (98 rows, D026 → 1400, D098 → 340.11).
+
+### T10.2 Database
+Migration `0009`: widened ID checks; `defects.description`; `severity` nullable except for `D###`; `archived_at`, `archived_by` on `psi_users`, `factories`, `cells`, `pos`, `areas`, `sub_areas`, `families`, `defects`, `area_map`; `legacy_defect_map`; `admins.role` (`admin` | `super_admin`, default `admin`); grants; the reporting views with the catalogue columns (ADR-026 decision 3). Repositories: `usage(entity, id)` (who refers to a row), `delete`, `archive`, `restore`.
+- [ ] `pnpm db:migrate` applies `0009` once; a second run applies nothing; existing submission rows are byte-for-byte unchanged and their triggers still refuse UPDATE and DELETE.
+- [ ] A `D###` defect without severity is refused; an FTW defect without category is accepted; an ID of neither form is refused.
+- [ ] `v_findings` of an old finding carries the mapped FTW defect; of a new finding, its own.
+- [ ] Deleting a used defect, area, PO or PSI user is refused by the database (FK) and the repository archives it instead; an unused one is deleted.
+
+### T10.3 Catalogue import
+Parser and import for the format of ADR-026 decision 7 (`import-master --mapping <file> [--archive-missing]`, `POST /admin/area-map/import?dryRun=&archiveMissing=`); `reference/mapping/defect-mapping-template.xlsx` and `reference/mapping/defect-mapping-ctq.xlsx` (the 109 rows and the legacy map, generated from `defect-ctq.md` and `legacy-defect-map.csv`).
+- [ ] The CTQ file imports 10 areas, 15 sub-areas (6 under 300 and 9 implicit), 34 CTQ classifications, 109 defects, 109 map rows and 98 legacy rows; a second run changes nothing.
+- [ ] Refused with every row listed: duplicate FTW code, FTW code outside its sub-area / area, a CTQ code with two names, a sub-area under two areas, an unknown category, a legacy row to an unknown defect.
+- [ ] `--archive-missing` dry run lists A01–A12, their sub-areas, F01–F15, D001–D098 and 437 map rows; the real run archives them and deletes nothing.
+
+### T10.4 Shared rules and API
+`packages/shared`: ID formats, category order (CRITICAL > MAJOR > MINOR > none) in `rankDefects()` / `top5()`, the mapping loader for the new master-data document. API: `/master-data` carries `description` and a nullable category; submissions accept both ID forms; photo keys with an FTW code.
+- [ ] Unit tests: Top 5 with categories and a defect without category; 200.01 and 200.02 stay two defects.
+- [ ] `04-openapi.yaml` 2.5.0: master-data defect `description`, nullable `severity`; admin §8.2 endpoints, `FORBIDDEN`, `IN_USE`; contract tests green.
+- [ ] Jest: a submission with FTW defects and photos `320.04.jpg`; a submission of a session started on the old catalogue after the switch is accepted (`201`); an ADR-019 and an ADR-008 payload as before.
+
+### T10.5 Admin app: Super Admin and full master editing
+A5 editor (areas, sub-areas, CTQ, defects with description and category, map, legacy map), edit of every master table for Super Admins, delete with the archive notice, the **Arsip** filter and restore, roles in A6, `admin:create --role super_admin`.
+- [ ] Jest: an `admin` gets `403 FORBIDDEN` on delete, restore, code edits and roles; the last active super_admin cannot lose the role; every change writes one `audit_log` row and bumps `master_version`.
+- [ ] Playwright: a super_admin edits a defect description, deletes an unused CTQ (gone) and a used defect (archived, still on the submission detail), restores it; an admin sees no delete.
+
+### T10.6 Tablet Defect screen
+Area buttons with counts and the Trefoil, the Upper modal, CTQ and FTW levels with description, code and category chip, breadcrumb; exports and the history with FTW code and description.
+- [ ] Vitest: drill-down skips the implicit sub-area and single-option levels (area 1400 records at once); counts per area and sub-area.
+- [ ] Playwright (`tablet-landscape`, 915 × 412, 800 × 1280): record a REWORK in 320 › 51.6 › 320.01 and a B-GRADE in 100 › 52.2 › 100.02; UNDO, BACK, reload; every target ≥ 44 × 44 px; a session with old-catalogue findings opened before the switch still shows and submits them.
+
+### T10.7 Reports, regression and switch-over
+- [ ] `pnpm test`, `pnpm e2e`, `pnpm typecheck`, `pnpm lint` green; `pnpm release`.
+- [ ] On the server: `upgrade.sh`, then at a shift change `import-master --mapping defect-mapping-ctq.xlsx --archive-missing --dry-run`, then for real; a tablet records and submits on the new catalogue; old submissions still open in the admin app with their photos.

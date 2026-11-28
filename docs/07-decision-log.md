@@ -28,6 +28,8 @@ Each entry records one decision: the situation, what was decided, and what it co
 | 022 | PSI Inspection Report: all-defect list and photos (PSI lv.2), Inspection Rework QTY and Rework and Approved, exports in the template layout (amends 010, 021; photo source amended by 023) | Accepted | 30 Oct 2026 |
 | 023 | PSI lv.2 sets the NO DEFECT total with the number pad on the Defect screen; defect photos from the camera or the gallery (amends 021, 022) | Accepted | 10 Nov 2026 |
 | 024 | Admins correct a submitted PO as a new revision; the original stays; the PSI sees the correction on the tablet (amends 018 decision 6, BR-07, AC-14.4) | Accepted | 19 Nov 2026 |
+| 025 | Production server is Linux (CentOS Stream 10, Nginx, systemd); Windows server and Caddy superseded (amends 015, 016) | Accepted | 26 Nov 2026 |
+| 026 | adidas CTQ / FTW defect catalogue (10 areas, FTW codes, CTQ classifications, categories), legacy map D### → FTW, area buttons instead of the shoe map, layered delete of master data, Super Admin role (amends 009, FR-07, FR-14) | Accepted | 28 Nov 2026 |
 
 ---
 
@@ -148,6 +150,8 @@ Defect Rate = Qty Defect ÷ Qty Inspection. Pass Rate (RFT) = Qty A-Grade ÷ Qty
 
 **Consequences.**
 - If `DEFECT_LIST` changes order or gains rows, `M100_AREA_MAP` must be updated in the same edit. Doc 02 defines the validation the API runs at startup.
+
+**Amended by ADR-026 (28 Nov 2026).** D001–D098 identify the old catalogue only, which is archived and linked to the adidas FTW catalogue through `legacy_defect_map`. New defects are identified by their FTW code (`100.01`); areas by their area code (`100` … `1400`).
 
 ## ADR-010 — Product name: Mobile 100% Inspection
 
@@ -513,3 +517,50 @@ Submissions sealed before this ADR show "–" for Rework and Approved and the fi
 8. **Hostname and data:** `m100.qdms.web.id` stays so tablets keep their IndexedDB. Moving existing production data follows `docs/deploy-centos-nginx.md` section 10.
 
 **Consequences.** `docs/deploy-centos-nginx.md` is the runbook for this server; doc 03 section 7 and `phase5-recovery-runbook.md` are updated once this ADR is accepted. The Windows scripts and the Caddyfile stay until the Windows server is retired.
+
+## ADR-026 — adidas CTQ / FTW defect catalogue, area buttons, layered delete and the Super Admin role
+
+**Status:** accepted, 28 Nov 2026. Amends ADR-009 (defect identity and area map), FR-07, FR-14, AC-14.2, doc 02 §3.4, §3.5, §5, doc 04 §3.2, §4.2, §8, doc 05 §11 and §20.5–20.6, and the `CLAUDE.md` rule on `ShoeMap`. Work: doc 08 Phase 10.
+
+**Context.** The QIP team maintains the defect list as the adidas footwear (FTW) defect catalogue with CTQ codes (`reference/mapping/defect-ctq.md`, 28 Nov 2026). It differs from the catalogue of ADR-009 in shape, not in content: the 98 defects D001–D098 are the same adidas defects in the same order, but the new list is organised by **area code** (100 … 1400), uses the **FTW defect code** (`100.01`, `320.04`, …) as the defect's identity, groups defects by **CTQ classification** (`52.1 Outer carton`, `51.6 Stitch / Seam appearance`, …) instead of the QIP "families", adds 12 defects (Cleats and Spikes, Slides/Sandals, two Other Defects) and has three defects without a category. Its areas are inspection areas (Packing, Inside the Shoe, Upper, Bottom, …), not places on the shoe photo, so the 12 shoe-map pills of doc 05 §11 no longer fit. The owner also wants a Super Admin who can change and delete every master row, while submissions (BR-07) and their reports must stay intact.
+
+**Decision.**
+
+1. **The catalogue.** `reference/mapping/defect-ctq.md` is the source of the first load. It has:
+   - **10 areas**, identified by their code: 100 PACKING AND LABELING, 200 INSIDE THE SHOE, 300 UPPER, 400 BOTTOM AND STOCKFITTING, 500 ASSEMBLING, 600 CLEATS AND SPIKES, 1100 SLIDES/SANDALS, 1200 KNITTING UPPER, 1300 NO SEW, 1400 OTHER DEFECTS. Names are stored as in the file without the explanatory text in brackets ("attaching midsole and components to outsole"); a Super Admin may edit them.
+   - **6 sub-areas, all under 300 UPPER**: 310 UPPER MATERIALS, 320 UPPER STITCHING, 330 UPPER TREATMENTS, 340 UPPER APPEARANCE, 350 LACES / VELCROS / SPEED LACE, 360 OTHER DEFECTS. Every other area has exactly one **implicit sub-area** with the area's own code (sub-area `100` of area `100`), which keeps the keys of `submission_findings` unchanged and which the tablet never shows (BR-08 skips a level with one option).
+   - **34 CTQ classifications** (CTQ Defect Code and CTQ Defect Classification). 41.1 is "Main material durability" and 42.1 "Material Degradation / Aging" (owner, 28 Nov 2026). A CTQ code has exactly one name.
+   - **109 FTW defects** (FTW Defect Code, FTW Defect Classification, Description, Defect Category). The FTW code is unique. It starts with its sub-area code, or with its area code for areas without sub-areas (`320.04` is in 320; `100.01` in 100). Two codes are both a defect and the code of its container: defect `360` in sub-area 360 and defect `1400` in area 1400. Each defect belongs to exactly one area, one sub-area and one CTQ classification.
+   - **Defect Category**: MINOR (AQL 2.5), MAJOR (AQL 1.5), CRITICAL (AQL 0). The three Other Defects (200.18, 360, 1400) have **no category** (owner, 28 Nov 2026): they are recorded and counted in Qty Defect like any defect, but belong to no category. The AQL levels are reference text shown in the admin app; the app does not sample by AQL.
+   - Defect names are stored exactly as in the file (case, brackets and typos kept, doc 06). Many defects share a name and differ only by **Description** (`<2 dots, <2mm` against `>2 dots, >=2mm`): the description is shown wherever the name is shown.
+
+2. **Storage: the existing tables, a new meaning.** No submission table changes.
+   - `areas.id` = area code (`'100'` … `'1400'`); `sub_areas.id` = sub-area code (`'310'` … `'360'`, or the area code for the implicit sub-area); `families` holds the **CTQ classifications** (`id` = CTQ code `'52.1'`, `name` = classification); `defects.id` = FTW code, with a new nullable `description`, `severity` = category (nullable for the new catalogue only), `ctq_code` / `ctq_category` = its CTQ; `area_map` has one row per FTW defect.
+   - The ID checks accept both forms: `defects.id` `D###` or `^[0-9]{3,4}(\.[0-9]{2})?$`; areas `A##` or `^[0-9]{3,4}$`; sub-areas the old form or `^[0-9]{3,4}$`; families `F##` or a CTQ code `^[0-9]{2}\.[0-9]{1,2}$`.
+   - Photo keys keep their form with the new ID: `submissions/<yyyy>/<MM>/<uuid>/320.04.jpg` (doc 02 §7).
+   - **Old catalogue.** A01–A12, their sub-areas, F01–F15, D001–D098 and their 437 map rows are **archived** (decision 5), never deleted: existing submissions point to them. Old findings keep their snapshot (`defect_name`, `severity`) and old payloads are still accepted (doc 04 §4.2 already accepts inactive map rows).
+
+3. **Legacy map.** A new table `legacy_defect_map` (`legacy_defect_id` PK → `defects`, `defect_id` → `defects`) links each D### to one FTW defect, loaded from `reference/mapping/legacy-defect-map.csv` (98 rows; owner decisions 28 Nov 2026: D026 OTHER DEFECT → 1400, D098 X-RAY → 340.11; D055 also maps to 340.11). The reporting views add **catalogue columns** (`catalog_defect_id` and its name, description, category, CTQ, area and sub-area) = the finding's own defect for new findings and the mapped FTW defect for old ones, so one report covers both. The snapshot columns are unchanged. The map is maintained by a Super Admin and by the import (decision 7).
+
+4. **Tablet Defect screen** (doc 05 §11). The shoe photo and its 12 pills are replaced by **10 area buttons** (≥ 44 × 44 px, count badge of the active inspection) under the grey **adidas Trefoil** logo (`design-system/assets/Logo Trefoil Adidas.svg`, decorative, coloured through a token). **UPPER** opens a **modal** with its 6 sub-areas (with counts); the chosen sub-area closes the modal. The right panel then lists the **CTQ classifications** of the area / sub-area, then the **FTW defects** of the chosen CTQ: the name exactly as stored, the description as a second line, the FTW code and the category chip (none for the Other Defects). A level with one option is skipped (BR-08): area 1400 records defect 1400 at once. The breadcrumb reads `UPPER › UPPER STITCHING › 51.6 Stitch / Seam appearance`. Everything else on the screen (commands, history, UNDO, END INSPECTION, NO DEFECT) is unchanged. `ShoeMap` and its anchor coordinates leave the Defect screen; the component stays in `apps/web/src/ui` for the UI kit only.
+
+5. **Layered delete** (owner, 28 Nov 2026). For every master table (PSI users, factories, cells, POs, areas, sub-areas, CTQ classifications, defects, map rows, legacy map rows):
+   - **Delete** removes the row when nothing refers to it: no submission, revision or finding (by foreign key or by snapshot key: username + level, factory, cell, PO, area, sub-area, CTQ, defect) and no other master row (an area with sub-areas, a CTQ or defect with map rows).
+   - Otherwise delete **archives** the row: `archived_at` and `archived_by` are set and `active` is false. An archived row is not sent to tablets, is hidden from the admin lists unless the filter **Arsip** is on, and still shows on every submission, report and export that uses it. A Super Admin can **restore** it (it comes back inactive).
+   - Before the action the admin app says which of the two will happen and why ("Dipakai oleh 12 submission: data akan diarsipkan, bukan dihapus").
+   - Submissions, revisions, devices, the audit log and admins are not master data and are never deleted (BR-07, ADR-024; admins are deactivated as today).
+   - Every delete, archive and restore writes one `audit_log` row with the old values and bumps `master_version` when tablets download the table.
+
+6. **Super Admin.** `admins.role` is `admin` or `super_admin`. An **admin** keeps the rights of FR-14. A **super_admin** may also edit every field of every master row (defect names, codes, descriptions, categories, area / sub-area / CTQ names and codes, map rows, legacy map), delete and restore (decision 5), and give or remove the role. At least one active super_admin must remain, and nobody removes their own role. Created with `admin:create --role super_admin` or by another super_admin in A6. A request beyond the caller's role is `403 FORBIDDEN`. A code (an ID) can be changed only while the row is unused; a used row keeps its ID and only its texts change, so a submission never points to a changed ID.
+
+7. **Import format** (doc 02 §5.1, admin A5). One workbook or CSV, sheet `Defects`, one row per FTW defect, header in this order: `Code Area`, `Area`, `Code Sub-Area`, `Sub-Area`, `CTQ Defect Code`, `CTQ Defect Classification`, `FTW Defect Code`, `FTW Defect Classification`, `Description`, `Defect Category`. Optional sheet `Legacy Map`: `Legacy Defect ID`, `FTW Defect Code`. `Code Sub-Area` and `Sub-Area` are empty for areas without sub-areas. `Defect Category` is `MINOR`, `MAJOR`, `CRITICAL` or empty. A template with the header and example rows ships in `reference/mapping/`. Validation (any error applies nothing, AC-14.3): unique FTW code; FTW code under its sub-area or area code; one name per area, sub-area and CTQ code; a sub-area in exactly one area; a known category; legacy map rows pointing to an existing D### and to a defect of the file. The import upserts by code, writes the audit log, bumps `master_version` and supports the dry run. Rows missing from the file are left as they are, unless the option **Arsipkan yang tidak ada di file** (CLI `--archive-missing`) is chosen: the dry-run report then lists every row that will be archived. The first load of the CTQ catalogue uses this option to archive the old catalogue.
+
+8. **Switch-over.** The new catalogue reaches tablets with the next master refresh (≤ 30 minutes, AC-13.2). It is loaded at a shift change with every outbox empty and no inspection open. A session started on the old catalogue can still be submitted, because the API accepts archived map rows (doc 04 §4.2), and the tablet still shows its recorded findings with their stored names (tested in T10.6).
+
+9. **Reports and exports** show for each finding the FTW code, the name with the description, the CTQ code and classification and the category. Top 5 ranking orders categories CRITICAL > MAJOR > MINOR > none, then as before. Old findings show their stored name and, in the catalogue columns, the mapped FTW defect.
+
+**Consequences.**
+- One migration (`0009`): ID checks widened, `defects.description`, nullable `severity` for non-legacy rows, `archived_at` / `archived_by` on the master tables, `legacy_defect_map`, `admins.role`, the catalogue columns of the reporting views. No submission row is updated.
+- The admin app grows into full master editing for Super Admins; A5 becomes an editor with the import as one of its tools.
+- The tablet Defect screen changes layout; the counting engine, BR-01 … BR-11 and the payload format do not change (a finding still carries area, sub-area, family and defect IDs).
+- ADR-009's rule "defects are D001–D098" holds for the old catalogue only; the FTW code is the identity of every new defect, and `areas` is no longer fixed to A01–A12.
