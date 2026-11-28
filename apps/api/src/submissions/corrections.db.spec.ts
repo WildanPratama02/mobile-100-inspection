@@ -15,6 +15,7 @@ import { TabletTokens } from '../auth/tablet-token';
 import { Database } from '../db/database';
 import { importMaster, pgImportRepositories } from '../import/import-master';
 import { parseMaster } from '../import/parse-master';
+import { ReadinessService } from '../master-data/readiness.service';
 import { createTestDatabase, type TestDatabase } from '../testing/database';
 import { registerDevice } from '../testing/devices';
 import { testConfig, testJwtKey } from '../testing/env';
@@ -116,6 +117,9 @@ beforeAll(async () => {
   }).compile();
   app = configureApp(moduleRef.createNestApplication<NestExpressApplication>({ logger: false }));
   await app.init();
+  // Bootstrap deliberately starts readiness in the background; wait before the fixture submits its first PO.
+  const ready = await app.get(ReadinessService).check();
+  expect(ready.checks.filter((check) => !check.ok)).toEqual([]);
   const login = await request(app.getHttpServer())
     .post('/v1/admin/auth/login')
     .set(XRW)

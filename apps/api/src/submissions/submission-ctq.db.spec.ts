@@ -302,3 +302,71 @@ describe('a session started on the old catalogue (ADR-026 decision 8)', () => {
     ]);
   });
 });
+
+it('submits and corrects all 109 catalogue defects with ALL photos and numeric areas', async () => {
+  const t = await tablet();
+  const entries = (
+    await testDb.client.query<{ area_id: string; sub_area_id: string; defect_id: string }>(
+      "SELECT area_id, sub_area_id, defect_id FROM area_map WHERE active AND defect_id ~ '^[0-9]' ORDER BY defect_id",
+    )
+  ).rows;
+  expect(entries).toHaveLength(109);
+  const fs = entries.map((e) => ftw(e.defect_id, e.area_id, e.sub_area_id, 1, 'REWORK', 1));
+  const { uuid, req } = send(t, fs);
+  const submitted = await req;
+  expect(submitted.status).toBe(201);
+  expectMatchesSpec(submitted, 'post', '/submissions');
+  expect(
+    (await testDb.client.query('SELECT 1 FROM submission_photos WHERE submission_id = $1', [uuid]))
+      .rows,
+  ).toHaveLength(109);
+  const { createAdmin, pgAdminAccountRepositories } = await import('../admin/admin-accounts');
+  await createAdmin(db, pgAdminAccountRepositories(db), {
+    username: 'ctq-corrector',
+    password: 'ctq-corrector-password',
+    actor: 'script:admin:create',
+  });
+  const login = await request(app.getHttpServer())
+    .post('/v1/admin/auth/login')
+    .set('X-Requested-With', 'm100-admin')
+    .send({ username: 'ctq-corrector', password: 'ctq-corrector-password' });
+  expect(login.status).toBe(204);
+  const cookie = ([] as string[]).concat(login.headers['set-cookie'] ?? [])[0]!.split(';')[0]!;
+  const revision = {
+    revisionId: randomUUID(),
+    baseRevisionNo: 0,
+    reason: 'Correct one FTW finding after inspection',
+    sealedAt: '2026-11-28T09:30:00.000+07:00',
+    username: 'TEST BUDI',
+    factory: 'F 1',
+    cell: 'F1-1',
+    po: 'CX-0902368685',
+    partial: { number: 1, qty: 30 },
+    counts: { rework: 10, bGrade: 2, noDefect: 18, reworkApproved: 0 },
+    findings: fs.map((f, i) => ({ ...f, qty: i === 0 ? 2 : 1 })),
+    photos: entries.map((e) => ({ defectId: e.defect_id, keep: true })),
+  };
+  const corrected = await request(app.getHttpServer())
+    .post(`/v1/admin/submissions/${uuid}/revisions`)
+    .set('Cookie', cookie)
+    .set('X-Requested-With', 'm100-admin')
+    .field('revision', JSON.stringify(revision));
+  expect(corrected.status).toBe(201);
+  expectMatchesSpec(corrected, 'post', '/admin/submissions/{id}/revisions');
+  expect(
+    (
+      await testDb.client.query(
+        'SELECT 1 FROM submission_revision_findings WHERE revision_id IN (SELECT id FROM submission_revisions WHERE submission_id = $1)',
+        [uuid],
+      )
+    ).rows,
+  ).toHaveLength(109);
+  expect(
+    (
+      await testDb.client.query(
+        'SELECT qty FROM submission_findings WHERE submission_id = $1 AND defect_id = $2',
+        [uuid, entries[0]!.defect_id],
+      )
+    ).rows,
+  ).toEqual([{ qty: 1 }]);
+});

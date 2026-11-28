@@ -3,7 +3,7 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { addPo, bar, login, openFamily, choice } from './helpers';
-import { crowdedPills, undersized } from './tap';
+import { undersized } from './tap';
 
 type Layout = 'Regular' | 'Compact' | 'Stacked';
 
@@ -103,11 +103,10 @@ for (const { layout, width, height } of LAYOUTS) {
     await choice(page, DEFECT).click();
     await expect(choice(page, DEFECT)).toContainText('1');
 
-    const shoe = await box(page.getByRole('region', { name: 'Sepatu' }));
+    const shoe = await box(page.getByRole('region', { name: 'Area inspeksi' }));
     const side = await box(page.getByRole('region', { name: 'Input defect' }));
     const nav = await box(page.getByRole('navigation', { name: 'Navigasi input defect' }));
     const history = await box(page.getByRole('region', { name: 'Riwayat defect' }));
-    expect(await crowdedPills(page), 'shoe pills').toEqual([]);
 
     if (layout === 'Stacked') {
       // Shoe map on top, then the list and history; the bar stays at the screen edge.
@@ -126,15 +125,13 @@ for (const { layout, width, height } of LAYOUTS) {
       expect(Math.abs(nav.bottom - side.bottom)).toBeLessThan(2);
       expect(await pageScrolls(page), 'Defect screen fits the screen').toBe(false);
     }
-    // The short Compact map uses the compact pill docks (U13): TONGUE docks at y 70 of 720 instead of 130
-    // (src/ui/shoeLayout.ts).
-    const pills = page.getByRole('group', { name: 'Pilih area sepatu' }).getByRole('button');
-    await expect(pills).toHaveCount(12);
-    const map = await box(page.locator('.defect__map > .m100-shoemap'));
-    const tongue = await box(pills.filter({ hasText: 'TONGUE' }));
-    const tongueY = ((tongue.top + tongue.bottom) / 2 - map.top) / (map.bottom - map.top);
-    if (layout === 'Compact') expect(tongueY).toBeCloseTo(70 / 720, 1);
-    else expect(tongueY).toBeCloseTo(130 / 720, 1);
+    // The area grid replaces the former shoe map (T10.6), and also renders legacy areas.
+    const grid = page.getByRole('group', { name: 'Pilih area sepatu' });
+    const pills = grid.getByRole('button');
+    await expect(pills.filter({ hasText: 'TONGUE' })).toBeVisible();
+    const gridBox = await box(grid);
+    expect(gridBox.left).toBeGreaterThanOrEqual(shoe.left);
+    expect(gridBox.right).toBeLessThanOrEqual(shoe.right + 1);
     await common(page, `defect-${layout}`);
     await bar(page, 'HOME').click();
   });

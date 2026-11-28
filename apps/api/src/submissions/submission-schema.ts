@@ -93,6 +93,7 @@ export const submissionSchema = z.strictObject({
         sha256: z.string().regex(/^[0-9a-f]{64}$/),
       }),
     )
+    .max(MAX_FINDINGS)
     .default([]),
 });
 

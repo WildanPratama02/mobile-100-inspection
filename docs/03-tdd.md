@@ -134,7 +134,7 @@ Zustand holds the current view state (selected PO, drill-down path). Anything th
 
 The photo button and GANTI FOTO open a menu with two file inputs (ADR-023): "Ambil Foto" is `<input type="file" accept="image/*" capture="environment">` and opens the camera; "Pilih dari Galeri" is `<input type="file" accept="image/*">` without `capture` and opens the gallery or file picker. Both feed the same pipeline, with no date or EXIF check. The image is drawn onto a canvas at most 960 px on its long edge and encoded as JPEG (quality chosen so the result is at most 500 KB), then stored with its SHA-256. One photo per defect: GANTI FOTO replaces the row `[sessionId, defectId]` (AC-10.5). An image the browser can't decode (for example HEIC) is refused with "Foto tidak bisa dibaca. Pilih foto JPG atau PNG." and nothing is stored (AC-10.7). PSI lv.1 never gets the control and never stores a photo (AC-10.6). Behaviour of both inputs on the Redmi Pad 2 must be checked on the device (risk R8).
 
-PSI lv.2 needs one photo per distinct defect with a finding, displayed in ALL DEFECT; missing photos block SUBMIT PO and either export. Up to 98 photos plus the JSON part fit in 99 multipart parts. The API accepts JPEG ≤ 1 MB each without re-encoding and a body ≤ 100 MB; the multipart parser ceiling is 100 parts (doc 04 §7). Photos follow DEFECT_ID, not rank.
+PSI lv.2 needs one photo per distinct defect with a finding, displayed in ALL DEFECT; missing photos block SUBMIT PO and either export. The current catalogue has 109 defects. One photo per distinct finding defect is accepted, bounded by the 2000-finding limit. The API accepts JPEG ≤ 1 MB each without re-encoding and a body ≤ 100 MB; the multipart parser ceiling is 2002 parts (doc 04 §7). Photos follow DEFECT_ID, not rank.
 
 ### 4.6 Sealing and the outbox
 
@@ -292,7 +292,7 @@ sequenceDiagram
 
 The steps and their invariants are in doc 02 §6; this document adds only:
 
-- The tablet waits for the answer with a **60 s** request timeout. At the expected volume the database transaction takes milliseconds and photo upload time grows with the number of defects (up to 98 JPEGs of ≤ 1 MB; tablet target ≤ 500 KB). Capacity is verified with 50 tablets and 15 photos per PSI lv.2 submission (ADR-022); there is no server queue.
+- The tablet waits for the answer with a **60 s** request timeout. At the expected volume the database transaction takes milliseconds and photo upload time grows with the number of defects (up to 109 JPEGs for the current catalogue of ≤ 1 MB; tablet target ≤ 500 KB). Capacity is verified with 50 tablets and 15 photos per PSI lv.2 submission (ADR-022); there is no server queue.
 - Photos are stored **before** the transaction, so a submission row never points to a missing file. A crash in between leaves orphan photos, which the retry overwrites with the same bytes and which `sweep-photos` removes weekly if the submission never arrives.
 - `ON CONFLICT DO NOTHING` plus the primary key means two concurrent requests with the same UUID cannot both insert; the loser re-reads and answers `200`.
 - The transaction ends with a re-check of the sums in SQL (doc 02 §6.3); the table constraints are the last line of defence.
@@ -328,7 +328,7 @@ The steps and their invariants are in doc 02 §6; this document adds only:
 
 - Per device: 60 requests per minute (`@nestjs/throttler`, keyed by device ID; unknown keys by IP, 20 failed key attempts per minute per IP are refused). Beyond it: `429 RATE_LIMITED` with `Retry-After`.
 - Admin calls carry no device key, so they count per client IP (Caddy's `X-Forwarded-For`; the API trusts it from loopback only): 60 per minute for every admin endpoint, login included. Decided by the product owner (23 Oct 2026, T3b.4): photo downloads of a signed-in admin (`GET /admin/photos/{id}`, one request per photo in the A1b strip) have their own budget of 300 per minute per IP and do not count against the 60. A request counts in exactly one bucket: the photo bucket when it goes to the photo route with a validly signed `m100_admin` cookie, the general one otherwise (an unauthenticated or forged-cookie photo request counts in the 60). `AdminGuard` runs after the rate limit and still refuses (`401 ADMIN_AUTH_REQUIRED`) a missing, forged or expired session or a deactivated admin before any photo is read. Beyond either budget: `429 RATE_LIMITED` with `Retry-After`.
-- Request body ≤ 100 MB, each photo part ≤ 1 MB; up to 98 photos plus one JSON part = 99, with a parser ceiling of 100 parts; checked by the multipart parser (memory storage) before validation. Photo parts must start with the JPEG signature `FF D8 FF`; the server does not re-encode photos.
+- Request body ≤ 100 MB, each photo part ≤ 1 MB; up to 2000 distinct finding-defect photos plus one JSON part, with a parser ceiling of 2002 parts; checked by the multipart parser (memory storage) before validation. Photo parts must start with the JPEG signature `FF D8 FF`; the server does not re-encode photos.
 - Admin login: 5 failures lock the account 10 minutes. CSV/XLSX import files ≤ 20 MB.
 
 ### 5.7 Database and store errors → behaviour

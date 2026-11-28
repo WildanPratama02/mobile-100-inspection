@@ -150,8 +150,8 @@ describe('readSubmissionParts (doc 04 §4.1, doc 03 §5.6)', () => {
     });
   });
 
-  it('has the doc 04 §7 limits: body 100 MB, photo 1 MB, 100 parts (ADR-022)', () => {
-    expect(MULTIPART_LIMITS).toEqual({ body: 100 * MB, photo: MB, parts: 100 });
+  it('has the doc 04 §7 limits: body 100 MB, photo 1 MB, 2002 parts for a catalogue of up to 2000 finding defects', () => {
+    expect(MULTIPART_LIMITS).toEqual({ body: 100 * MB, photo: MB, parts: 2002 });
   });
 
   it('accepts 98 photos of 1 MB in a body of exactly 100 MB and refuses 100 MB + 1 byte with 413', async () => {
@@ -244,4 +244,15 @@ describe('readSubmissionParts (doc 04 §4.1, doc 03 §5.6)', () => {
     expect(res.status).toBe(422);
     expect(problem(res).code).toBe('VALIDATION_FAILED');
   });
+});
+
+it('reads all 109 FTW photo parts without the old 100-part ceiling', async () => {
+  let req = post().field('submission', JSON_PART);
+  for (let i = 1; i <= 109; ++i) {
+    const id = `${100 + i}.01`;
+    req = req.attach(`photo_${id}`, jpeg(32), { filename: `${id}.jpg`, contentType: 'image/jpeg' });
+  }
+  const res = await req;
+  expect(res.status).toBe(200);
+  expect(Object.keys(read(res).photos)).toHaveLength(109);
 });

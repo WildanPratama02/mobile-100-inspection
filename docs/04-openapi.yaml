@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PSI Inspection Report API
-  version: 2.6.0
+  version: 2.6.1
   summary: Backend for the PSI Inspection Report PWA (PT Parkland World Indonesia, QIP Digital Team).
   description: |
     Contract between the tablet PWA and the NestJS API. Behaviour, rules and examples are in
@@ -1410,8 +1410,8 @@ components:
           items: { $ref: '#/components/schemas/Finding' }
         photos:
           type: array
-          maxItems: 98
-          description: One entry per photo part. PSI lv.2 only, one per defect; ALL requires every finding defect, absent photoRule retains Top 5. Tablet JPEG target 500 KB, API limit 1 MB, body 100 MB, up to 99 parts (98 photos plus JSON), parser ceiling 100.
+          maxItems: 2000
+          description: One entry per photo part. PSI lv.2 only, one per defect; ALL requires every finding defect, absent photoRule retains Top 5. Tablet JPEG target 500 KB, API limit 1 MB, body 100 MB, at most 2000 photos (one per distinct finding defect) plus JSON, parser ceiling 2002. The 109-defect catalogue fits within these limits.
           items:
             type: object
             required: [defectId, part, sha256]
@@ -1807,7 +1807,7 @@ components:
               firstRecordedAt: { type: string, format: date-time, description: 'Ignored.' }
         photos:
           type: array
-          maxItems: 98
+          maxItems: 2000
           items:
             oneOf:
               - type: object

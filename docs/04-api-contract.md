@@ -145,7 +145,7 @@ All failures are collected and returned together as one `422 VALIDATION_FAILED` 
 7. Photos (ADR-022):
    - PSI lv.1: no photo parts and an empty `photos` array, otherwise `PHOTO_NOT_ALLOWED`.
    - `photoRule`, when supplied, must be `'ALL'`; otherwise `422 VALIDATION_FAILED` with path `photoRule`, code `INVALID`.
-   - PSI lv.2 with `photoRule: 'ALL'`: every distinct `defectId` in the findings requires exactly one photo. Missing photos produce an `errors` entry with code `PHOTO_MISSING` for each missing defect; when these are the only errors, the response is `422 PHOTO_MISSING`. Without the marker, rank by quantity, severity, then first recorded and require only the Top 5; additional photos outside the Top 5 stay allowed for older sealed payloads. At most one photo per defect, at most 98 photos.
+   - PSI lv.2 with `photoRule: 'ALL'`: every distinct `defectId` in the findings requires exactly one photo. Missing photos produce an `errors` entry with code `PHOTO_MISSING` for each missing defect; when these are the only errors, the response is `422 PHOTO_MISSING`. Without the marker, rank by quantity, severity, then first recorded and require only the Top 5; additional photos outside the Top 5 stay allowed for older sealed payloads. At most one photo per defect, at most 2000 photos (bounded by the findings limit), including all 109 catalogue defects.
    - Every `photos[]` entry has its part and every part has an entry; each part is JPEG, ≤ 1 MB, and its SHA-256 matches.
 8. `sealedAt` is not more than 5 minutes in the future (tablet clock check).
 9. Whole request ≤ 100 MB (`413 PAYLOAD_TOO_LARGE`).
@@ -181,7 +181,7 @@ The outbox on the tablet (FR-11, AC-11.2 … AC-11.4) follows this table exactly
 | `429`, `503`, `5xx`, no connection, timeout | Menunggu koneksi | Resend after `Retry-After`, or with back-off 5 s, 15 s, 1 min, 5 min, then every 5 min |
 | App closed or killed while the item was Mengirim | Menunggu koneksi at next start | Resend the same UUID and bytes; the answer is `200` if the first attempt got through |
 
-The request timeout on the tablet is 60 seconds (weak Wi-Fi, up to 98 photos). The tablet never needs to ask whether a submission arrived; resending is always safe.
+The request timeout on the tablet is 60 seconds (weak Wi-Fi, up to 109 photos for the current catalogue). The tablet never needs to ask whether a submission arrived; resending is always safe.
 
 ## 6. Error codes
 
@@ -212,14 +212,14 @@ Admin-only codes (§8): `ADMIN_AUTH_REQUIRED` 401, `ADMIN_LOGIN_FAILED` 401, `AD
 | Limit | Value |
 |---|---|
 | Submission request size | 100 MB; larger → `413 PAYLOAD_TOO_LARGE` |
-| Submission multipart parts | Up to 98 photos + 1 JSON part = 99; parser ceiling 100 |
+| Submission multipart parts | Up to 2000 distinct finding-defect photos + 1 JSON part; parser ceiling 2002 (109 photos in the current catalogue) |
 | Photo | JPEG, API ≤ 1 MB; tablet resizes to ≤ 500 KB and ≤ 960 px long edge (AC-10.1), server never re-encodes |
 | Findings per submission | 2,000 |
 | Rate per device | 60 requests / minute |
 | Admin login | 5 failures → 10 min lock |
 | `GET /pos` results | 20 |
 | `GET /submissions/corrections` ids | 50 |
-| Correction request (admin) | as a submission: 100 MB, 98 photos + 1 JSON part, photo ≤ 1 MB; reason 10–500 characters |
+| Correction request (admin) | as a submission: 100 MB, up to 2000 distinct finding-defect photos + 1 JSON part, photo ≤ 1 MB; reason 10–500 characters |
 
 ## 8. Admin API
 

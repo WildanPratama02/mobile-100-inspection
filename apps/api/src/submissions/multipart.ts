@@ -9,6 +9,7 @@ import type { IncomingMessage } from 'node:http';
 import busboy from 'busboy';
 import { ApiProblem } from '../errors/problem';
 import { checksFailed, type Failure } from '../errors/validation';
+import { MAX_FINDINGS } from './submission-schema';
 
 export interface MultipartLimits {
   /** The whole request body (doc 04 §7). */
@@ -22,7 +23,8 @@ export interface MultipartLimits {
 export const MULTIPART_LIMITS: MultipartLimits = {
   body: 100 * 1024 * 1024,
   photo: 1024 * 1024,
-  parts: 100,
+  // One photo per distinct finding defect, the JSON part, and a spare parser-boundary part.
+  parts: MAX_FINDINGS + 2,
 };
 
 /**

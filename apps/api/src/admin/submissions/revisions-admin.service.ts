@@ -93,10 +93,7 @@ const revisionSchema = z.strictObject({
     .array(
       z.strictObject({
         inspectionType: z.enum(['REWORK', 'B-GRADE']),
-        areaId: z
-          .string()
-          .regex(/^A\d{2}$/)
-          .transform((id) => id as `A${string}`),
+        areaId: z.string().regex(/^(A\d{2}|\d{3,4})$/),
         subAreaId: z.string().min(1),
         familyId: z.string().min(1).optional(),
         defectId,
@@ -117,7 +114,7 @@ const revisionSchema = z.strictObject({
         }),
       ]),
     )
-    .max(98),
+    .max(MAX_FINDINGS),
 });
 
 export interface RevisionOutcome {

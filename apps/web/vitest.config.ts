@@ -12,6 +12,8 @@ export default defineConfig({
     alias: { '@m100/shared': sharedSrc },
   },
   test: {
+    // jsdom workers are memory-heavy; keep the full workspace regression within a predictable budget.
+    maxWorkers: 2,
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['./src/test-setup.ts'],
