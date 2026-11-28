@@ -25,6 +25,8 @@ let db: TestDatabase;
 let oldId: string;
 const migrations = listMigrations();
 const before0009 = migrations.filter((m) => m.version < '0009');
+// Later migrations (0010, ADR-027) are not this test's subject.
+const upTo0009 = migrations.filter((m) => m.version < '0010');
 
 type Rows = Record<string, unknown>[];
 let submissionsBefore: Rows;
@@ -88,7 +90,7 @@ afterAll(async () => {
 
 describe('applying 0009', () => {
   it('applies once, leaves every submission row as written, and a second run applies nothing', async () => {
-    const first = await asOwner(() => migrate(db.client, migrations));
+    const first = await asOwner(() => migrate(db.client, upTo0009));
     expect(first.applied).toEqual(['0009_ctq_catalogue']);
 
     expect(await all('SELECT * FROM submissions ORDER BY id')).toEqual(submissionsBefore);
@@ -98,7 +100,9 @@ describe('applying 0009', () => {
       findingsBefore.map((f) => ({ ...f, defect_description: null })),
     );
 
-    expect((await asOwner(() => migrate(db.client, migrations))).applied).toEqual([]);
+    expect((await asOwner(() => migrate(db.client, upTo0009))).applied).toEqual([]);
+    // The rest of this file runs on the current schema.
+    await asOwner(() => migrate(db.client, migrations));
     await db.as('m100_migrate', seedCatalogue, { commit: true });
   });
 

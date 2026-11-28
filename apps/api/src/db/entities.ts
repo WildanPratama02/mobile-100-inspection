@@ -282,6 +282,62 @@ export class LegacyMapEntity {
   updatedAt?: Date;
 }
 
+/** `soiling_areas` (doc 02 §3.7, ADR-027). */
+@Entity('soiling_areas')
+export class SoilingAreaEntity {
+  @PrimaryColumn('text')
+  id!: string;
+
+  @Column('text')
+  name!: string;
+
+  @Column('integer')
+  sort!: number;
+
+  @Column('boolean')
+  active!: boolean;
+
+  @Column('timestamptz', { name: 'archived_at', nullable: true })
+  archivedAt!: Date | null;
+
+  @Column('text', { name: 'archived_by', nullable: true })
+  archivedBy!: string | null;
+
+  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz', select: false })
+  updatedAt?: Date;
+}
+
+/** `soiling_area_map` (doc 02 §3.7, ADR-027): a soiling area offered for a sub-area and CTQ. */
+@Entity('soiling_area_map')
+export class SoilingMapEntity {
+  @PrimaryGeneratedColumn('identity', { generatedIdentity: 'ALWAYS' })
+  id!: number;
+
+  @Column('text', { name: 'sub_area_id' })
+  subAreaId!: string;
+
+  @Column('text', { name: 'family_id' })
+  familyId!: string;
+
+  @Column('text', { name: 'soiling_area_id' })
+  soilingAreaId!: string;
+
+  @Column('integer')
+  sort!: number;
+
+  @Column('boolean')
+  active!: boolean;
+
+  @Column('timestamptz', { name: 'archived_at', nullable: true })
+  archivedAt!: Date | null;
+
+  @Column('text', { name: 'archived_by', nullable: true })
+  archivedBy!: string | null;
+
+  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz', select: false })
+  updatedAt?: Date;
+}
+
 export const ADMIN_ENTITIES = [
   PsiUserEntity,
   FactoryEntity,
@@ -293,4 +349,6 @@ export const ADMIN_ENTITIES = [
   FamilyEntity,
   AreaMapEntity,
   LegacyMapEntity,
+  SoilingAreaEntity,
+  SoilingMapEntity,
 ];

@@ -23,6 +23,8 @@ export const MASTER_ENTITIES = [
   'defects',
   'area-map',
   'legacy-map',
+  'soiling-areas',
+  'soiling-map',
 ] as const;
 export type MasterEntity = (typeof MASTER_ENTITIES)[number];
 
@@ -165,6 +167,26 @@ const TABLES: Readonly<Record<MasterEntity, Table>> = {
     archivable: false,
     usage: `SELECT 0 AS submissions, 0 AS revisions, 0 AS master_rows
       FROM legacy_defect_map WHERE legacy_defect_id = $1`,
+  },
+  // ADR-027: a soiling area is used by findings and by its map rows; a map row by findings of its sub-area, CTQ and
+  // soiling area, which the API accepts because the row existed when the PSI tapped (doc 04 §4.2 rule 5a).
+  'soiling-areas': {
+    table: 'soiling_areas',
+    key: 'id',
+    archivable: true,
+    usage: `SELECT ${byFindings('f.soiling_area_id = $1')},
+      (SELECT count(*) FROM soiling_area_map WHERE soiling_area_id = $1)::integer AS master_rows
+      FROM soiling_areas WHERE id = $1`,
+  },
+  'soiling-map': {
+    table: 'soiling_area_map',
+    key: 'id',
+    archivable: true,
+    usage: `SELECT ${byFindings(
+      'f.sub_area_id = m.sub_area_id AND f.family_id = m.family_id AND f.soiling_area_id = m.soiling_area_id',
+    )},
+      0 AS master_rows
+      FROM soiling_area_map m WHERE m.id = $1::integer`,
   },
 };
 

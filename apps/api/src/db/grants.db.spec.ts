@@ -43,6 +43,9 @@ const MASTER_TABLES = [
   'sub_areas',
   'families',
   'area_map',
+  // ADR-027
+  'soiling_areas',
+  'soiling_area_map',
 ];
 const ALL_TABLES = [
   ...MASTER_TABLES,

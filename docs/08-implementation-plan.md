@@ -484,10 +484,10 @@ A change request of 28 Nov 2026 (ADR-027). Spec: ADR-027; PRD v0.12, doc 02 v2.6
 - [x] `docs/02-data-design.md` repaired: an edit of T10.1 had copied the document's beginning three times into the §5.1a table (a `$` in a JavaScript replacement string); every later change is kept.
 
 ### T11.2 Database
-Migration `0010`: `soiling_areas`, `soiling_area_map` (with archive columns and grants), `soiling_area_id` / `soiling_area_name` on both finding tables, the unique keys with `soiling_area_id` `NULLS NOT DISTINCT`, the views with the soiling columns, the first load of ADR-027 decision 2 as data. Layered delete covers `soiling-areas` and `soiling-map`.
-- [ ] `0010` applies once; existing submission rows are byte-for-byte unchanged; the triggers still refuse UPDATE and DELETE.
-- [ ] Two findings of one defect differ by soiling area; a third with the same soiling area is refused by the unique key.
-- [ ] A soiling area used by a finding is archived, not deleted.
+Migration `0010`, schema only: `soiling_areas`, `soiling_area_map` (with archive columns and grants), `soiling_area_id` / `soiling_area_name` on both finding tables, the unique keys with `soiling_area_id` `NULLS NOT DISTINCT`, the views with the soiling columns. The first load of ADR-027 decision 2 comes with the catalogue import (sheet `Soiling Areas`, T11.3), not with the migration: its map rows refer to catalogue sub-areas and CTQ classifications that a fresh or not yet switched database does not hold. Layered delete covers `soiling-areas` and `soiling-map`. As built: the old unique keys (generated names) are found by their columns and replaced by `<table>_finding_key`; TypeORM entities `SoilingAreaEntity`, `SoilingMapEntity` and the admin table names are added for T11.4.
+- [x] `0010` applies once; existing submission rows are byte-for-byte unchanged (the new columns are NULL); the triggers still refuse UPDATE.
+- [x] Two findings of one defect differ by soiling area; a third with the same soiling area, or a second without one, is refused by the unique key.
+- [x] A soiling area used by a finding or a map row is archived, an unused one deleted; a map row that findings use is archived, an unused one deleted.
 
 ### T11.3 Import and API
 Sheet `Soiling Areas` in the catalogue workbook and `pnpm catalogue:workbook`; `/master-data` `soilingAreas` / `soilingMap`; `soilingAreaId` in the submission schema and the checks of doc 04 §4.2 rule 5a; snapshot of the name; admin detail, CSV and OpenAPI.

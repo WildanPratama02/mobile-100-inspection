@@ -75,6 +75,8 @@ describe('db/migrations on an empty database (T2.2)', () => {
       'psi_users',
       'schema_migrations',
       'settings',
+      'soiling_area_map',
+      'soiling_areas',
       'sub_areas',
       'submission_findings',
       'submission_photos',

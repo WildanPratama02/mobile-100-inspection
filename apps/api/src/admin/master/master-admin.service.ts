@@ -193,6 +193,8 @@ const CONFLICT_DETAIL: Record<AdminTable, string> = {
   families: 'CTQ ini sudah ada.',
   area_map: 'Baris peta ini sudah ada.',
   legacy_defect_map: 'Kode lama ini sudah dipetakan.',
+  soiling_areas: 'Area soiling ini sudah ada.',
+  soiling_area_map: 'Area soiling ini sudah dipetakan untuk sub-area dan CTQ ini.',
 };
 const NOT_FOUND_DETAIL = 'Data tidak ditemukan.';
 
@@ -208,6 +210,8 @@ const TABLE_OF: Record<MasterEntity, AdminTable> = {
   defects: 'defects',
   'area-map': 'area_map',
   'legacy-map': 'legacy_defect_map',
+  'soiling-areas': 'soiling_areas',
+  'soiling-map': 'soiling_area_map',
 };
 
 /** `DELETE` answer (doc 04 §8.2). */
