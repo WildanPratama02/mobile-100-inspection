@@ -23,7 +23,12 @@ import {
   type ImportResult,
   pgImportRepositories,
 } from '../import/import-master';
-import { CATALOGUE_COLUMNS, LEGACY_COLUMNS, parseCatalogue } from '../import/parse-catalogue';
+import {
+  CATALOGUE_COLUMNS,
+  LEGACY_COLUMNS,
+  parseCatalogue,
+  SOILING_COLUMNS,
+} from '../import/parse-catalogue';
 import { type ImportProblem, ImportInvalid, parseMaster } from '../import/parse-master';
 import { problemLines, reportLines } from '../import/report';
 import {
@@ -92,7 +97,7 @@ function databaseUrl(): string {
 async function catalogue(file: string, dryRun: boolean, archiveMissing: boolean): Promise<void> {
   const out = (line = '') => process.stdout.write(`${line}\n`);
   out(`${dryRun ? 'DRY RUN, nothing is written. ' : ''}Reading catalogue ${file}`);
-  const sheets = await readCatalogue(file, CATALOGUE_COLUMNS, LEGACY_COLUMNS);
+  const sheets = await readCatalogue(file, CATALOGUE_COLUMNS, LEGACY_COLUMNS, SOILING_COLUMNS);
   const db = new Database(createPool(databaseUrl(), 'm100 import-master'));
   try {
     const problems: ImportProblem[] = [];
@@ -107,6 +112,11 @@ async function catalogue(file: string, dryRun: boolean, archiveMissing: boolean)
         `${r.ctq} CTQ, ${r.defects} defects (${r.withoutCategory} without category)`,
     );
     out(`Legacy Map     ${r.legacyRows} rows`);
+    out(
+      r.soilingAreas === null
+        ? 'Soiling Areas  no sheet: soiling data left as it is'
+        : `Soiling Areas  ${r.soilingAreas} soiling areas, ${r.soilingMapRows} map rows`,
+    );
     const result = await importCatalogue(db, pgImportRepositories(db), parsed, {
       dryRun,
       archiveMissing,

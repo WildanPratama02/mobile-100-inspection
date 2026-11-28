@@ -10,6 +10,8 @@ import type {
   AreaMapInput,
   DefectInput,
   LegacyMapInput,
+  SoilingAreaInput,
+  SoilingMapInput,
   SubAreaInput,
 } from '../repositories/master-data.repository';
 import type { Problem } from './parse-master';
@@ -34,9 +36,22 @@ export const CATALOGUE_COLUMNS = [
 
 export const LEGACY_COLUMNS = ['Legacy Defect ID', 'FTW Defect Code'] as const;
 
+export const SOILING_SHEET = 'Soiling Areas';
+/** The optional sheet of ADR-027 (doc 02 §5.1a). */
+export const SOILING_COLUMNS = [
+  'Code Area',
+  'Code Sub-Area',
+  'CTQ Defect Code',
+  'Soiling Area Code',
+  'Soiling Area',
+  'Sort',
+] as const;
+
 export interface CatalogueTables {
   defects: Table;
   legacy: Table | null;
+  /** ADR-027; absent or `null` when the file has no `Soiling Areas` sheet: soiling data is then left alone. */
+  soiling?: Table | null;
 }
 
 /** What is stored that the file must agree with. */
@@ -47,6 +62,8 @@ export interface StoredCatalogue {
   defectIds: ReadonlySet<string>;
   /** Defects that findings use, with the area, sub-area and CTQ of their map row: these cannot move. */
   usedPlacements: ReadonlyMap<string, { areaId: string; subAreaId: string; familyId: string }>;
+  /** Every stored CTQ classification (family) id, for the soiling map (ADR-027). */
+  familyIds?: ReadonlySet<string>;
 }
 
 export interface CatalogueReport {
@@ -58,6 +75,9 @@ export interface CatalogueReport {
   defects: number;
   withoutCategory: number;
   legacyRows: number;
+  /** ADR-027: `null` when the file has no `Soiling Areas` sheet. */
+  soilingAreas: number | null;
+  soilingMapRows: number | null;
 }
 
 export interface ParsedCatalogue {
@@ -67,6 +87,8 @@ export interface ParsedCatalogue {
   defects: DefectInput[];
   areaMap: AreaMapInput[];
   legacy: LegacyMapInput[];
+  /** ADR-027: `null` when the file has no `Soiling Areas` sheet. */
+  soiling: { areas: SoilingAreaInput[]; map: SoilingMapInput[] } | null;
   report: CatalogueReport;
 }
 
@@ -266,6 +288,13 @@ export function parseCatalogue(
   }
 
   const legacy = parseLegacy(tables.legacy, new Set(ftwLines.keys()), stored, problem);
+  const soiling = parseSoiling(
+    tables.soiling ?? null,
+    new Set(subAreas.map((s) => s.id)),
+    new Set(families.map((f) => f.id)),
+    stored,
+    problem,
+  );
 
   return {
     areas,
@@ -274,6 +303,7 @@ export function parseCatalogue(
     defects,
     areaMap,
     legacy,
+    soiling,
     report: {
       rows: t.rows.length,
       areas: areas.length,
@@ -283,8 +313,79 @@ export function parseCatalogue(
       defects: defects.length,
       withoutCategory: defects.filter((d) => d.classification === null).length,
       legacyRows: legacy.length,
+      soilingAreas: soiling ? soiling.areas.length : null,
+      soilingMapRows: soiling ? soiling.map.length : null,
     },
   };
+}
+
+const SOILING_CODE = /^S[0-9]{2,3}$/;
+
+/**
+ * The sheet `Soiling Areas` (ADR-027, doc 02 §5.1a): the soiling areas and which of them a sub-area and CTQ offer. A
+ * sub-area or CTQ must be in the file or stored; the name is upper case, one per code.
+ */
+function parseSoiling(
+  table: Table | null,
+  fileSubAreas: ReadonlySet<string>,
+  fileFamilies: ReadonlySet<string>,
+  stored: StoredCatalogue,
+  problem: Problem,
+): { areas: SoilingAreaInput[]; map: SoilingMapInput[] } | null {
+  if (!table) return null;
+  const areas: SoilingAreaInput[] = [];
+  const map: SoilingMapInput[] = [];
+  const names = new Map<string, string>();
+  const rows = new Map<string, number>();
+  table.rows.forEach(({ line, cells }, index) => {
+    const cell = (column: (typeof SOILING_COLUMNS)[number]) => cells[column] ?? null;
+    const areaId = codeOf(cell('Code Area'), 'Code Area', line, table, problem);
+    const subCode = codeOf(cell('Code Sub-Area'), 'Code Sub-Area', line, table, problem);
+    const ctq = codeOf(cell('CTQ Defect Code'), 'CTQ Defect Code', line, table, problem);
+    const code = textOf(cell('Soiling Area Code'));
+    const name = textOf(cell('Soiling Area'));
+    const sortText = textOf(cell('Sort'));
+    const sort = sortText === '' ? index + 1 : Number(sortText);
+    const subAreaId = subCode || areaId;
+    let ok = true;
+    const bad = (message: string) => {
+      problem(table, message, line);
+      ok = false;
+    };
+    if (!AREA_CODE.test(areaId)) bad(`Code Area "${areaId}" is not a code of 3 or 4 digits`);
+    if (subCode && !AREA_CODE.test(subCode))
+      bad(`Code Sub-Area "${subCode}" is not a code of 3 or 4 digits`);
+    if (!CTQ_CODE.test(ctq)) bad(`CTQ Defect Code "${ctq}" is not like 51.4`);
+    if (!SOILING_CODE.test(code)) bad(`Soiling Area Code "${code}" is not like S01`);
+    if (!name) bad('Soiling Area is empty');
+    else if (name !== name.toUpperCase()) bad(`Soiling Area "${name}" is not in upper case`);
+    if (!Number.isInteger(sort)) bad(`Sort "${sortText}" is not a whole number`);
+    if (!ok) return;
+    if (!fileSubAreas.has(subAreaId) && !stored.subAreaAreas.has(subAreaId)) {
+      problem(table, `Sub-area ${subAreaId} is neither in the Defects sheet nor stored`, line);
+      return;
+    }
+    if (!fileFamilies.has(ctq) && !(stored.familyIds?.has(ctq) ?? false)) {
+      problem(table, `CTQ Defect Code ${ctq} is neither in the Defects sheet nor stored`, line);
+      return;
+    }
+    if (once(names, code, name, 'Soiling Area', line, table, problem)) {
+      areas.push({ id: code, name, sort: areas.length + 1 });
+    }
+    const key = `${subAreaId}/${ctq}/${code}`;
+    const first = rows.get(key);
+    if (first !== undefined) {
+      problem(
+        table,
+        `Soiling area ${code} for ${subAreaId} and CTQ ${ctq} is also on row ${first}`,
+        line,
+      );
+      return;
+    }
+    rows.set(key, line);
+    map.push({ subAreaId, familyId: ctq, soilingAreaId: code, sort });
+  });
+  return { areas, map };
 }
 
 function parseLegacy(

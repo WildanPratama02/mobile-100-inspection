@@ -292,6 +292,8 @@ export function isBlank(value: CellValue): boolean {
 export interface CatalogueSheets {
   defects: Table;
   legacy: Table | null;
+  /** ADR-027; `null` when the file has no such sheet (a CSV never has one). */
+  soiling?: Table | null;
 }
 
 /**
@@ -304,6 +306,7 @@ export async function catalogueFromBuffer(
   file: string,
   columns: readonly string[],
   legacyColumns: readonly string[],
+  soilingColumns?: readonly string[],
 ): Promise<CatalogueSheets | null> {
   if (!buffer.subarray(0, XLSX_MAGIC.length).equals(XLSX_MAGIC)) {
     const rows = csvRowsOf(buffer, file);
@@ -323,7 +326,11 @@ export async function catalogueFromBuffer(
   const defects = byName('Defects');
   if (!defects) return null;
   const legacy = byName('Legacy Map');
+  const soiling = soilingColumns ? byName('Soiling Areas') : undefined;
   return {
+    soiling: soiling
+      ? toTable('Soiling Areas', file, soiling.data as CellValue[][], soilingColumns!)
+      : null,
     defects: toTable('Defects', file, defects.data as CellValue[][], columns),
     legacy: legacy
       ? toTable('Legacy Map', file, legacy.data as CellValue[][], legacyColumns)
@@ -336,8 +343,15 @@ export async function readCatalogue(
   file: string,
   columns: readonly string[],
   legacyColumns: readonly string[],
+  soilingColumns?: readonly string[],
 ): Promise<CatalogueSheets> {
-  const sheets = await catalogueFromBuffer(readFile(file), file, columns, legacyColumns);
+  const sheets = await catalogueFromBuffer(
+    readFile(file),
+    file,
+    columns,
+    legacyColumns,
+    soilingColumns,
+  );
   if (!sheets) {
     throw new SourceError(
       `${basename(file)} is not a catalogue file: expected a sheet Defects with the column Code Area`,

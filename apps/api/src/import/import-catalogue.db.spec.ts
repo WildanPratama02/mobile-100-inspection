@@ -15,6 +15,7 @@ import {
   LEGACY_COLUMNS,
   parseCatalogue,
   type ParsedCatalogue,
+  SOILING_COLUMNS,
 } from './parse-catalogue';
 import { parseMaster } from './parse-master';
 import { readCatalogue } from './sources';
@@ -36,10 +37,15 @@ const count = async (sql: string): Promise<number> =>
 
 const masterVersion = () => count(`SELECT value AS n FROM settings WHERE key = 'master_version'`);
 
-async function parseWorkbook(): Promise<ParsedCatalogue> {
+async function parseWorkbook(withSoiling = true): Promise<ParsedCatalogue> {
   const problems: string[] = [];
   const result = parseCatalogue(
-    await readCatalogue(workbook, CATALOGUE_COLUMNS, LEGACY_COLUMNS),
+    await readCatalogue(
+      workbook,
+      CATALOGUE_COLUMNS,
+      LEGACY_COLUMNS,
+      withSoiling ? SOILING_COLUMNS : undefined,
+    ),
     await loadStoredCatalogue(db),
     (_, message) => problems.push(message),
   );
@@ -108,6 +114,8 @@ describe('importCatalogue', () => {
       defects: { inserted: 109 },
       area_map: { inserted: 109 },
       legacy_defect_map: { inserted: 98 },
+      soiling_areas: { inserted: 18 },
+      soiling_area_map: { inserted: 28 },
     });
     expect(result.archived.areas).toHaveLength(12);
     expect(result.archived.families).toHaveLength(17);
@@ -134,6 +142,16 @@ describe('importCatalogue', () => {
     ).toEqual({ description: '>2 dots, >=2mm', severity: 'MAJOR', ctq_code: '51.4' });
     // Both catalogues are active until the switch.
     expect(await count(`SELECT count(*) AS n FROM areas WHERE active`)).toBe(22);
+    // ADR-027 decision 2: the first load of the soiling areas comes with the catalogue.
+    expect(await count(`SELECT count(*) AS n FROM soiling_areas WHERE active`)).toBe(18);
+    expect(
+      (
+        await testDb.client.query<{ soiling_area_id: string }>(
+          `SELECT soiling_area_id FROM soiling_area_map WHERE sub_area_id = '340' AND family_id = '51.5'
+            ORDER BY sort`,
+        )
+      ).rows.map((r) => r.soiling_area_id),
+    ).toEqual(['S05', 'S06', 'S07', 'S08', 'S09', 'S11']);
 
     parsed = await parseWorkbook();
     const second = await run({ dryRun: false, archiveMissing: false });
@@ -178,6 +196,44 @@ describe('importCatalogue', () => {
       )
     ).rows[0]!;
     expect(audit.details.archived).toMatchObject({ defects: 98, area_map: 437 });
+  });
+
+  it('leaves soiling data alone without a Soiling Areas sheet; with one, archives the rows not in it', async () => {
+    const withoutSheet = await importCatalogue(
+      db,
+      pgImportRepositories(db),
+      await parseWorkbook(false),
+      { dryRun: false, archiveMissing: true, actor: IMPORT_ACTOR, file: 'defect-mapping-ctq.xlsx' },
+    );
+    expect(withoutSheet.archived.soiling_areas).toEqual([]);
+    expect(withoutSheet.archived.soiling_area_map).toEqual([]);
+    expect(await count(`SELECT count(*) AS n FROM soiling_area_map WHERE active`)).toBe(28);
+
+    // A file whose sheet no longer lists LACE for 350 / 51.4: that map row is archived, LACE stays (340 uses it).
+    const full = await parseWorkbook();
+    const less: ParsedCatalogue = {
+      ...full,
+      soiling: {
+        areas: full.soiling!.areas,
+        map: full.soiling!.map.filter((m) => m.subAreaId !== '350'),
+      },
+    };
+    const result = await importCatalogue(db, pgImportRepositories(db), less, {
+      dryRun: false,
+      archiveMissing: true,
+      actor: IMPORT_ACTOR,
+      file: 'defect-mapping-ctq.xlsx',
+    });
+    expect(result.archived.soiling_areas).toEqual([]);
+    expect(result.archived.soiling_area_map).toHaveLength(1);
+    expect(
+      await count(
+        `SELECT count(*) AS n FROM soiling_area_map WHERE sub_area_id = '350' AND archived_at IS NOT NULL`,
+      ),
+    ).toBe(1);
+    expect(await count(`SELECT count(*) AS n FROM soiling_areas WHERE id = 'S13' AND active`)).toBe(
+      1,
+    );
   });
 
   it('refuses to move a defect that a submission uses', async () => {

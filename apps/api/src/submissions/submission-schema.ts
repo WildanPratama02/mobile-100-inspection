@@ -21,6 +21,11 @@ const areaId = z
   .regex(/^(A\d{2}|\d{3,4})$/)
   .transform((id) => id);
 const count = z.int().min(0);
+/** A soiling area id (ADR-027, `S01` …); optional, the API accepts a finding without it (doc 04 §4.1). */
+export const soilingAreaId = z
+  .string()
+  .regex(/^S[0-9]{2,3}$/)
+  .transform((id) => id);
 
 const finding = z.strictObject({
   inspectionType: z.enum(['REWORK', 'B-GRADE']),
@@ -31,6 +36,7 @@ const finding = z.strictObject({
   defectId,
   qty: z.int().min(1),
   firstRecordedAt: moment,
+  soilingAreaId: soilingAreaId.optional(),
 });
 
 export const submissionSchema = z.strictObject({

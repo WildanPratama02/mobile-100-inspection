@@ -10,7 +10,12 @@ import type { AdminPrincipal } from '../../auth/auth.decorator';
 import { Database, type Queryable } from '../../db/database';
 import { ApiProblem, type ProblemError } from '../../errors/problem';
 import { importCatalogue, loadStoredCatalogue } from '../../import/import-catalogue';
-import { CATALOGUE_COLUMNS, LEGACY_COLUMNS, parseCatalogue } from '../../import/parse-catalogue';
+import {
+  CATALOGUE_COLUMNS,
+  LEGACY_COLUMNS,
+  parseCatalogue,
+  SOILING_COLUMNS,
+} from '../../import/parse-catalogue';
 import { type ImportProblem, parseMapping } from '../../import/parse-master';
 import { PO_IMPORT_COLUMNS, PO_IMPORT_SHEET, parsePoImport } from '../../import/parse-po-import';
 import {
@@ -139,7 +144,13 @@ export class MasterImportsService {
     archiveMissing = false,
   ): Promise<ImportReport> {
     const catalogue = await readFile(() =>
-      catalogueFromBuffer(upload.bytes, upload.name, CATALOGUE_COLUMNS, LEGACY_COLUMNS),
+      catalogueFromBuffer(
+        upload.bytes,
+        upload.name,
+        CATALOGUE_COLUMNS,
+        LEGACY_COLUMNS,
+        SOILING_COLUMNS,
+      ),
     );
     if (catalogue) return this.importCatalogue(admin, upload, catalogue, dryRun, archiveMissing);
     if (archiveMissing) {

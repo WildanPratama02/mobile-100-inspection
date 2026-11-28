@@ -25,6 +25,8 @@ export interface VersionFinding extends Finding {
   defectName: string;
   /** Snapshot of the defect's description (ADR-026); `null` before migration 0009 or without one. */
   defectDescription: string | null;
+  /** Snapshot of the soiling area's name (ADR-027); `null` without one. */
+  soilingAreaName?: string | null;
   severity: Classification | null;
   areaName: string;
   subAreaName: string;
@@ -396,12 +398,17 @@ export class PgSubmissionRevisionRepository implements SubmissionRevisionReposit
       const f = r.findings;
       const { rowCount } = await tx.query(
         `INSERT INTO submission_revision_findings (revision_id, inspection_type, area_id, sub_area_id, family_id,
-                                                   defect_id, defect_name, severity, defect_description, qty, first_recorded_at)
+                                                   defect_id, defect_name, severity, defect_description, qty, first_recorded_at,
+                                        soiling_area_id, soiling_area_name)
          SELECT $1::uuid, f.inspection_type, f.area_id, f.sub_area_id, f.family_id, f.defect_id,
-                d.name, d.severity, d.description, f.qty, f.first_recorded_at
-           FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::integer[], $8::timestamptz[])
-                AS f (inspection_type, area_id, sub_area_id, family_id, defect_id, qty, first_recorded_at)
-           JOIN defects d ON d.id = f.defect_id`,
+                d.name, d.severity, d.description, f.qty, f.first_recorded_at,
+              f.soiling_area_id, sa.name
+           FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::integer[], $8::timestamptz[],
+                     $9::text[])
+                AS f (inspection_type, area_id, sub_area_id, family_id, defect_id, qty, first_recorded_at,
+                    soiling_area_id)
+           JOIN defects d ON d.id = f.defect_id
+         LEFT JOIN soiling_areas sa ON sa.id = f.soiling_area_id`,
         [
           r.id,
           f.map((x) => x.inspectionType),
@@ -411,6 +418,7 @@ export class PgSubmissionRevisionRepository implements SubmissionRevisionReposit
           f.map((x) => x.defectId),
           f.map((x) => x.qty),
           f.map((x) => x.firstRecordedAt),
+          f.map((x) => x.soilingAreaId ?? null),
         ],
       );
       if (rowCount !== f.length) {
@@ -501,7 +509,7 @@ export class PgSubmissionRevisionRepository implements SubmissionRevisionReposit
        UNION ALL
        SELECT f.revision_id::text, ${FINDING_COLUMNS}
          FROM submission_revision_findings f ${FINDING_JOINS} WHERE f.revision_id = ANY($2::uuid[])
-       ORDER BY 1, "firstRecordedAt", "defectId"`,
+       ORDER BY 1, "firstRecordedAt", "defectId", "soilingAreaId" NULLS FIRST`,
       [originals, revisions],
     );
     const photos = await q.query<PhotoRow>(
@@ -527,6 +535,8 @@ export class PgSubmissionRevisionRepository implements SubmissionRevisionReposit
           defectId: f.defectId,
           defectName: f.defectName,
           defectDescription: f.defectDescription,
+          ...(f.soilingAreaId ? { soilingAreaId: f.soilingAreaId } : {}),
+          soilingAreaName: f.soilingAreaName,
           severity: f.severity,
           areaName: f.areaName,
           subAreaName: f.subAreaName,
@@ -542,7 +552,8 @@ export class PgSubmissionRevisionRepository implements SubmissionRevisionReposit
 
 const FINDING_COLUMNS = `f.inspection_type AS "inspectionType", f.area_id AS "areaId",
   f.sub_area_id AS "subAreaId", f.family_id AS "familyId", f.defect_id AS "defectId",
-  f.defect_name AS "defectName", f.defect_description AS "defectDescription", f.severity, f.qty,
+  f.defect_name AS "defectName", f.defect_description AS "defectDescription",
+  f.soiling_area_id AS "soilingAreaId", f.soiling_area_name AS "soilingAreaName", f.severity, f.qty,
   f.first_recorded_at AS "firstRecordedAt",
   a.name AS "areaName", sa.name AS "subAreaName", fam.name AS "familyName"`;
 

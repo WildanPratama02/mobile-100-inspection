@@ -491,7 +491,9 @@ Migration `0010`, schema only: `soiling_areas`, `soiling_area_map` (with archive
 
 ### T11.3 Import and API
 Sheet `Soiling Areas` in the catalogue workbook and `pnpm catalogue:workbook`; `/master-data` `soilingAreas` / `soilingMap`; `soilingAreaId` in the submission schema and the checks of doc 04 §4.2 rule 5a; snapshot of the name; admin detail, CSV and OpenAPI.
-- [ ] Jest: a submission with 340.01 at TOE CAP and at VAMP stores two findings; COLLAR OUT on 340.03 (over cement) is `422`; a finding without soiling area is accepted.
+- [x] Jest: a submission with 340.01 at TOE CAP and at VAMP stores two findings; COLLAR OUT on 340.03 (over cement) is `422`; a finding without soiling area is accepted.
+
+As built: the source of the list is `reference/mapping/soiling-areas.csv` (18 soiling areas, 28 map rows: 200 / 51.4 four, 340 / 51.4 nine, 340 / 51.5 six, 350 / 51.4 LACE, 400 / 51.4 five, 400 / 51.5 three); `pnpm catalogue:workbook` writes it as the third sheet of `defect-mapping-ctq.xlsx` and one example row into the template. The import upserts `soiling_areas` and `soiling_area_map` after the legacy map and, with `--archive-missing`, archives the soiling rows not in the sheet; a file without the sheet leaves soiling data alone (the report shows `null`). Rule 5a (`soilingFailureOf`) runs for tablet submissions and admin corrections alike, against soiling map rows active or not. The name is snapshot into `soiling_area_name`; the admin detail carries `soilingAreaId` / `soilingAreaName` (null without one), the tablet's `/submissions/corrections` carries them only on a finding with a soiling area, and a correction keeps `firstRecordedAt` per defect and soiling area. The CSV export stays one row per submission with the Top 5 per defect, so it has no soiling column. Not built: a catalogue given as CSV files holds the `Defects` sheet only; the second and third CSV files of doc 02 §5.1a (`*legacy*.csv`, `*soiling*.csv`) are not read, as for the legacy map since T10.2.
 
 ### T11.4 Admin app
 A5 tab Area Soiling (Super Admin: add, edit, delete, archive, restore); soiling column in the submission detail.

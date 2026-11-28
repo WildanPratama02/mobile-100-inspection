@@ -3,6 +3,7 @@ import {
   CATALOGUE_COLUMNS,
   LEGACY_COLUMNS,
   parseCatalogue,
+  SOILING_COLUMNS,
   type StoredCatalogue,
 } from './parse-catalogue';
 import type { ImportProblem } from './parse-master';
@@ -15,6 +16,7 @@ const stored = (over: Partial<StoredCatalogue> = {}): StoredCatalogue => ({
   subAreaAreas: new Map(),
   defectIds: new Set(OLD_IDS),
   usedPlacements: new Map(),
+  familyIds: new Set(),
   ...over,
 });
 
@@ -22,6 +24,7 @@ function parse(
   rows: CellValue[][],
   legacy: CellValue[][] | null = null,
   storedCatalogue = stored(),
+  soiling: CellValue[][] | null = null,
 ) {
   const problems: ImportProblem[] = [];
   const parsed = parseCatalogue(
@@ -34,6 +37,9 @@ function parse(
       ),
       legacy: legacy
         ? toTable('Legacy Map', 'test.xlsx', [[...LEGACY_COLUMNS], ...legacy], LEGACY_COLUMNS)
+        : null,
+      soiling: soiling
+        ? toTable('Soiling Areas', 'test.xlsx', [[...SOILING_COLUMNS], ...soiling], SOILING_COLUMNS)
         : null,
     },
     storedCatalogue,
@@ -103,11 +109,12 @@ const withCell = (
 };
 
 describe('the CTQ catalogue workbook (reference/mapping/defect-mapping-ctq.xlsx, ADR-026)', () => {
-  it('holds 10 areas, 6 + 9 implicit sub-areas, 34 CTQ, 109 defects and 98 legacy rows, without problems', async () => {
+  it('holds 10 areas, 6 + 9 implicit sub-areas, 34 CTQ, 109 defects, 98 legacy rows and 18 soiling areas, without problems', async () => {
     const sheets = await readCatalogue(
       join(mappingDir, 'defect-mapping-ctq.xlsx'),
       CATALOGUE_COLUMNS,
       LEGACY_COLUMNS,
+      SOILING_COLUMNS,
     );
     const problems: ImportProblem[] = [];
     const parsed = parseCatalogue(sheets, stored(), (table, message, line) =>
@@ -123,6 +130,8 @@ describe('the CTQ catalogue workbook (reference/mapping/defect-mapping-ctq.xlsx,
       defects: 109,
       withoutCategory: 3,
       legacyRows: 98,
+      soilingAreas: 18,
+      soilingMapRows: 28,
     });
     expect(parsed.areas.map((a) => `${a.id} ${a.name}`)).toEqual([
       '100 PACKING AND LABELING',
@@ -169,6 +178,64 @@ describe('the CTQ catalogue workbook (reference/mapping/defect-mapping-ctq.xlsx,
     });
     expect(parsed.legacy).toContainEqual({ legacyDefectId: 'D026', defectId: '1400' });
     expect(parsed.legacy).toContainEqual({ legacyDefectId: 'D098', defectId: '340.11' });
+    // ADR-027 decision 2: the owner's list, names in upper case.
+    expect(parsed.soiling?.areas.map((a) => `${a.id} ${a.name}`)).toEqual([
+      'S01 COLLAR LINING',
+      'S02 QUARTER LINING',
+      'S03 TONGUE LINING',
+      'S04 SOCKLINER',
+      'S05 TOE CAP',
+      'S06 VAMP',
+      'S07 EYESTAY',
+      'S08 3 STRIPE',
+      'S09 TONGUE',
+      'S10 COLLAR OUT',
+      'S11 HEEL',
+      'S12 QUARTER OUT',
+      'S13 LACE',
+      'S14 SIDE WALL',
+      'S15 ARIANCE STITCHING',
+      'S16 IP',
+      'S17 RUBBER',
+      'S18 CAPSOLE',
+    ]);
+    const offered = (subAreaId: string, familyId: string) =>
+      parsed.soiling?.map
+        .filter((m) => m.subAreaId === subAreaId && m.familyId === familyId)
+        .map((m) => m.soilingAreaId);
+    expect(offered('200', '51.4')).toEqual(['S01', 'S02', 'S03', 'S04']);
+    expect(offered('200', '51.5')).toEqual([]);
+    expect(offered('340', '51.4')).toEqual([
+      'S05',
+      'S06',
+      'S07',
+      'S08',
+      'S09',
+      'S10',
+      'S11',
+      'S12',
+      'S13',
+    ]);
+    // Contamination only: COLLAR OUT, QUARTER OUT and LACE are not offered for over cement.
+    expect(offered('340', '51.5')).toEqual(['S05', 'S06', 'S07', 'S08', 'S09', 'S11']);
+    expect(offered('350', '51.4')).toEqual(['S13']);
+    expect(offered('400', '51.4')).toEqual(['S14', 'S15', 'S16', 'S17', 'S18']);
+    expect(offered('400', '51.5')).toEqual(['S14', 'S16', 'S17']);
+    // No list: these defects are recorded without a soiling area.
+    expect(offered('500', '51.5')).toEqual([]);
+    expect(offered('1300', '51.4')).toEqual([]);
+  });
+
+  it('leaves soiling data alone when the file has no Soiling Areas sheet', async () => {
+    const sheets = await readCatalogue(
+      join(mappingDir, 'defect-mapping-ctq.xlsx'),
+      CATALOGUE_COLUMNS,
+      LEGACY_COLUMNS,
+    );
+    const parsed = parseCatalogue(sheets, stored(), () => undefined);
+    expect(parsed.soiling).toBeNull();
+    expect(parsed.report.soilingAreas).toBeNull();
+    expect(parsed.report.soilingMapRows).toBeNull();
   });
 
   it('ships a template whose example rows import cleanly', async () => {
@@ -176,6 +243,7 @@ describe('the CTQ catalogue workbook (reference/mapping/defect-mapping-ctq.xlsx,
       join(mappingDir, 'defect-mapping-template.xlsx'),
       CATALOGUE_COLUMNS,
       LEGACY_COLUMNS,
+      SOILING_COLUMNS,
     );
     const { problems } = (() => {
       const found: ImportProblem[] = [];
@@ -186,6 +254,87 @@ describe('the CTQ catalogue workbook (reference/mapping/defect-mapping-ctq.xlsx,
     })();
     expect(problems).toEqual([]);
     expect(sheets.defects.rows.length).toBe(3);
+    expect(sheets.soiling?.rows.length).toBe(1);
+  });
+});
+
+describe('the Soiling Areas sheet (ADR-027, doc 02 §5.1a)', () => {
+  const S05: CellValue[] = ['300', '320', '51.6', 'S05', 'TOE CAP', '1'];
+
+  it('reads soiling areas and map rows; a sub-area and CTQ may come from the file or be stored', () => {
+    const { parsed, problems } = parse(
+      [ROW_320],
+      null,
+      stored({ subAreaAreas: new Map([['340', '300']]), familyIds: new Set(['51.4']) }),
+      [
+        S05,
+        ['300', '320', '51.6', 'S06', 'VAMP', '2'],
+        ['300', '340', '51.4', 'S05', 'TOE CAP', '1'],
+      ],
+    );
+    expect(problems).toEqual([]);
+    expect(parsed.soiling).toEqual({
+      areas: [
+        { id: 'S05', name: 'TOE CAP', sort: 1 },
+        { id: 'S06', name: 'VAMP', sort: 2 },
+      ],
+      map: [
+        { subAreaId: '320', familyId: '51.6', soilingAreaId: 'S05', sort: 1 },
+        { subAreaId: '320', familyId: '51.6', soilingAreaId: 'S06', sort: 2 },
+        { subAreaId: '340', familyId: '51.4', soilingAreaId: 'S05', sort: 1 },
+      ],
+    });
+    expect(parsed.report.soilingAreas).toBe(2);
+    expect(parsed.report.soilingMapRows).toBe(3);
+  });
+
+  it('uses the implicit sub-area of an area without sub-areas', () => {
+    const { parsed, problems } = parse([ROW_100], null, stored(), [
+      ['100', null, '52.1', 'S01', 'OUTER BOX', null],
+    ]);
+    expect(problems).toEqual([]);
+    expect(parsed.soiling?.map).toEqual([
+      { subAreaId: '100', familyId: '52.1', soilingAreaId: 'S01', sort: 1 },
+    ]);
+  });
+
+  it.each([
+    ['a bad code', ['300', '320', '51.6', 'X5', 'TOE CAP', '1'], /not like S01/],
+    [
+      'a name not in upper case',
+      ['300', '320', '51.6', 'S05', 'Toe Cap', '1'],
+      /not in upper case/,
+    ],
+    ['an empty name', ['300', '320', '51.6', 'S05', null, '1'], /Soiling Area is empty/],
+    [
+      'a sort that is no whole number',
+      ['300', '320', '51.6', 'S05', 'TOE CAP', '1.5'],
+      /not a whole number/,
+    ],
+    [
+      'an unknown sub-area',
+      ['300', '399', '51.6', 'S05', 'TOE CAP', '1'],
+      /Sub-area 399 is neither/,
+    ],
+    [
+      'an unknown CTQ',
+      ['300', '320', '59.9', 'S05', 'TOE CAP', '1'],
+      /CTQ Defect Code 59.9 is neither/,
+    ],
+  ])('refuses %s', (_, row, message) => {
+    expect(parse([ROW_320], null, stored(), [row as CellValue[]]).problems[0]?.message).toMatch(
+      message,
+    );
+  });
+
+  it('refuses two names for one code and a row listed twice', () => {
+    expect(
+      parse([ROW_320], null, stored(), [S05, ['300', '320', '51.6', 'S05', 'VAMP', '2']]).problems
+        .length,
+    ).toBeGreaterThan(0);
+    expect(parse([ROW_320], null, stored(), [S05, S05]).problems[0]?.message).toMatch(
+      /S05 for 320 and CTQ 51.6 is also on row 2/,
+    );
   });
 });
 

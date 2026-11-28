@@ -115,6 +115,22 @@ export interface AreaMapEntry {
   defectId: DefectId;
 }
 
+/** A soiling area (doc 02 §3.7, ADR-027): where a contamination or over-cement defect was found. */
+export interface SoilingArea {
+  id: string;
+  /** Upper case, as listed by the QIP team. */
+  name: string;
+  order: number;
+}
+
+/** A soiling area offered for the defects of a sub-area and CTQ classification (ADR-027 decision 2). */
+export interface SoilingMapEntry {
+  subAreaId: string;
+  familyId: string;
+  soilingAreaId: string;
+  order: number;
+}
+
 /** An active row of M100_AREA_MAP as served by `GET /master-data`. */
 export interface AreaMapRow extends AreaMapEntry {
   mapId: string;
@@ -133,6 +149,9 @@ export interface MasterData {
   families: Family[];
   defects: Defect[];
   map: AreaMapRow[];
+  /** ADR-027; absent in a document cached before it. */
+  soilingAreas?: SoilingArea[];
+  soilingMap?: SoilingMapEntry[];
 }
 
 export type InspectionType = 'REWORK' | 'B-GRADE';
@@ -190,6 +209,8 @@ export interface Inspection {
 /** One area + sub-area + defect + inspection type with its total quantity (AC-09.2, doc 04 §4.1). */
 export interface Finding extends AreaMapEntry {
   inspectionType: InspectionType;
+  /** The soiling area chosen for a contamination or over-cement defect (ADR-027); absent for any other. */
+  soilingAreaId?: string;
   qty: number;
   /** Breaks ties in the defect ranking (AC-05.1). */
   firstRecordedAt: string;

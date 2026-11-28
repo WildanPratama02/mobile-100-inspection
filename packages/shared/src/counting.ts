@@ -40,6 +40,8 @@ export type SessionEventPayload = DistributiveOmit<SessionEvent, 'sessionId' | '
 /** One defect tap that has not been undone. */
 export interface RecordedDefect extends AreaMapEntry {
   inspectionType: InspectionType;
+  /** ADR-027: the soiling area chosen in the modal; absent for a defect that offers none. */
+  soilingAreaId?: string;
   at: string;
 }
 
@@ -408,7 +410,10 @@ export function replay(
 export function findingsOf(defects: readonly RecordedDefect[]): Finding[] {
   const byKey = new Map<string, Finding>();
   for (const d of defects) {
-    const key = [d.inspectionType, d.areaId, d.subAreaId, d.defectId].join('|');
+    // ADR-027: one finding per defect and soiling area.
+    const key = [d.inspectionType, d.areaId, d.subAreaId, d.defectId, d.soilingAreaId ?? ''].join(
+      '|',
+    );
     const found = byKey.get(key);
     if (found) {
       found.qty += 1;
@@ -419,6 +424,7 @@ export function findingsOf(defects: readonly RecordedDefect[]): Finding[] {
         subAreaId: d.subAreaId,
         familyId: d.familyId,
         defectId: d.defectId,
+        ...(d.soilingAreaId === undefined ? {} : { soilingAreaId: d.soilingAreaId }),
         qty: 1,
         firstRecordedAt: d.at,
       });

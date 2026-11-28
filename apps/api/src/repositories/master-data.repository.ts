@@ -14,6 +14,8 @@ import type {
   Factory,
   Family,
   PsiLevel,
+  SoilingArea,
+  SoilingMapEntry,
   User,
 } from '@m100/shared';
 import type { Database, Queryable } from '../db/database';
@@ -56,6 +58,25 @@ export interface DefectInput {
 }
 
 /** A row of `legacy_defect_map` (doc 02 §3.6). */
+/** A soiling area as the catalogue import writes it (doc 02 §3.7, ADR-027). */
+export interface SoilingAreaInput {
+  id: string;
+  name: string;
+  sort: number;
+}
+
+/** A soiling area offered for a sub-area and CTQ (doc 02 §3.7, ADR-027). */
+export interface SoilingMapInput {
+  subAreaId: string;
+  familyId: string;
+  soilingAreaId: string;
+  sort: number;
+}
+
+/** The key of a soiling map row as `archiveMissingSoiling` reports it: `<sub-area>/<CTQ>/<soiling area>`. */
+export const soilingMapKey = (r: Omit<SoilingMapInput, 'sort'>): string =>
+  `${r.subAreaId}/${r.familyId}/${r.soilingAreaId}`;
+
 export interface LegacyMapInput {
   legacyDefectId: DefectId;
   defectId: DefectId;
@@ -106,6 +127,18 @@ export interface MasterDataRepository {
   activeDefects(q?: Queryable): Promise<MasterDefect[]>;
   /** Active map rows whose area, sub-area, family and defect are active too. */
   activeAreaMap(q?: Queryable): Promise<AreaMapRow[]>;
+  /** Active soiling areas by sort (ADR-027). */
+  activeSoilingAreas(q?: Queryable): Promise<SoilingArea[]>;
+  /** Active soiling map rows of active soiling areas, sub-areas and CTQ classifications, by sort (ADR-027). */
+  activeSoilingMap(q?: Queryable): Promise<SoilingMapEntry[]>;
+  /**
+   * Soiling map rows, active or not, of these soiling areas: a finding stays valid when its row was deactivated
+   * after the PSI tapped it (doc 04 §4.2 rule 5a).
+   */
+  findSoilingMap(
+    soilingAreaIds: readonly string[],
+    q?: Queryable,
+  ): Promise<(SoilingMapEntry & { soilingAreaName: string })[]>;
   /**
    * The family of each defect that has a map row, preferring an active row. `defects` has no family column
    * (doc 02 §3.4); the import gives every map row of a defect the defect's family from `Defect_Master`.
@@ -151,6 +184,20 @@ export interface MasterDataRepository {
    * Archives every row of `table` that is not archived and whose id is not in `keep` (doc 02 §5.1a,
    * `--archive-missing`); returns the archived ids, sorted. Deletes nothing.
    */
+  /** Upserts by id; name and sort are overwritten. */
+  upsertSoilingAreas(rows: readonly SoilingAreaInput[], q?: Queryable): Promise<UpsertCounts>;
+  /** Upserts by (sub-area, CTQ, soiling area); sort is overwritten. */
+  upsertSoilingMap(rows: readonly SoilingMapInput[], q?: Queryable): Promise<UpsertCounts>;
+  /**
+   * Archives the soiling areas and soiling map rows that are not archived and not in `keepAreas` / `keepMap`
+   * (ADR-027 decision 7); returns the archived ids (map rows as `soilingMapKey`), sorted. Deletes nothing.
+   */
+  archiveMissingSoiling(
+    keepAreas: readonly string[],
+    keepMap: readonly Omit<SoilingMapInput, 'sort'>[],
+    actor: string,
+    q?: Queryable,
+  ): Promise<{ soiling_areas: string[]; soiling_area_map: string[] }>;
   archiveMissing(
     table: CatalogueTable,
     keep: readonly string[],
@@ -305,6 +352,43 @@ export class PgMasterDataRepository implements MasterDataRepository {
     const { rows } = await q.query<SubAreaRef>(
       `SELECT id, area_id AS "areaId", active FROM sub_areas WHERE id = ANY($1::text[]) ORDER BY id`,
       [ids],
+    );
+    return rows;
+  }
+
+  async activeSoilingAreas(q: Queryable = this.db): Promise<SoilingArea[]> {
+    const { rows } = await q.query<SoilingArea>(
+      `SELECT id, name, sort AS "order" FROM soiling_areas WHERE active ORDER BY sort, id`,
+    );
+    return rows;
+  }
+
+  async activeSoilingMap(q: Queryable = this.db): Promise<SoilingMapEntry[]> {
+    const { rows } = await q.query<SoilingMapEntry>(
+      `SELECT m.sub_area_id AS "subAreaId", m.family_id AS "familyId", m.soiling_area_id AS "soilingAreaId",
+              m.sort AS "order"
+         FROM soiling_area_map m
+         JOIN soiling_areas s ON s.id = m.soiling_area_id AND s.active
+         JOIN sub_areas sa ON sa.id = m.sub_area_id AND sa.active
+         JOIN families f ON f.id = m.family_id AND f.active
+        WHERE m.active
+        ORDER BY m.sub_area_id, m.family_id, m.sort, m.soiling_area_id`,
+    );
+    return rows;
+  }
+
+  async findSoilingMap(
+    soilingAreaIds: readonly string[],
+    q: Queryable = this.db,
+  ): Promise<(SoilingMapEntry & { soilingAreaName: string })[]> {
+    if (soilingAreaIds.length === 0) return [];
+    const { rows } = await q.query<SoilingMapEntry & { soilingAreaName: string }>(
+      `SELECT m.sub_area_id AS "subAreaId", m.family_id AS "familyId", m.soiling_area_id AS "soilingAreaId",
+              m.sort AS "order", s.name AS "soilingAreaName"
+         FROM soiling_area_map m
+         JOIN soiling_areas s ON s.id = m.soiling_area_id
+        WHERE m.soiling_area_id = ANY ($1::text[])`,
+      [soilingAreaIds],
     );
     return rows;
   }
@@ -488,6 +572,74 @@ export class PgMasterDataRepository implements MasterDataRepository {
       },
       rows,
     );
+  }
+
+  upsertSoilingAreas(
+    rows: readonly SoilingAreaInput[],
+    q: Queryable = this.db,
+  ): Promise<UpsertCounts> {
+    return upsert(
+      q,
+      {
+        table: 'soiling_areas',
+        key: ['id'],
+        columns: [
+          { name: 'id', type: 'text', value: (r) => r.id },
+          { name: 'name', type: 'text', value: (r) => r.name },
+          { name: 'sort', type: 'integer', value: (r) => r.sort },
+        ],
+        update: ['name', 'sort'],
+      },
+      rows,
+    );
+  }
+
+  upsertSoilingMap(
+    rows: readonly SoilingMapInput[],
+    q: Queryable = this.db,
+  ): Promise<UpsertCounts> {
+    return upsert(
+      q,
+      {
+        table: 'soiling_area_map',
+        key: ['sub_area_id', 'family_id', 'soiling_area_id'],
+        columns: [
+          { name: 'sub_area_id', type: 'text', value: (r) => r.subAreaId },
+          { name: 'family_id', type: 'text', value: (r) => r.familyId },
+          { name: 'soiling_area_id', type: 'text', value: (r) => r.soilingAreaId },
+          { name: 'sort', type: 'integer', value: (r) => r.sort },
+        ],
+        update: ['sort'],
+      },
+      rows,
+    );
+  }
+
+  async archiveMissingSoiling(
+    keepAreas: readonly string[],
+    keepMap: readonly Omit<SoilingMapInput, 'sort'>[],
+    actor: string,
+    q: Queryable = this.db,
+  ): Promise<{ soiling_areas: string[]; soiling_area_map: string[] }> {
+    const map = await q.query<{ id: string }>(
+      `UPDATE soiling_area_map
+          SET active = false, archived_at = now(), archived_by = $2, updated_at = now()
+        WHERE archived_at IS NULL
+          AND NOT ((sub_area_id || '/' || family_id || '/' || soiling_area_id) = ANY ($1::text[]))
+        RETURNING sub_area_id || '/' || family_id || '/' || soiling_area_id AS id`,
+      [keepMap.map(soilingMapKey), actor],
+    );
+    const areas = await q.query<{ id: string }>(
+      `UPDATE soiling_areas
+          SET active = false, archived_at = now(), archived_by = $2, updated_at = now()
+        WHERE archived_at IS NULL AND NOT (id = ANY ($1::text[]))
+        RETURNING id`,
+      [keepAreas, actor],
+    );
+    return {
+      soiling_areas: areas.rows.map((r) => r.id).sort(),
+      soiling_area_map: map.rows.map((r) => r.id).sort(),
+    };
   }
 
   async archiveMissing(

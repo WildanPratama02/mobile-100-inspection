@@ -116,12 +116,12 @@ export function checkCounts(
 
 /** The identity of a finding: inspection type + area + sub-area + defect (doc 02 §4.2). */
 export function findingKey(
-  f: Pick<Finding, 'inspectionType' | 'areaId' | 'subAreaId' | 'defectId'>,
+  f: Pick<Finding, 'inspectionType' | 'areaId' | 'subAreaId' | 'defectId' | 'soilingAreaId'>,
 ): string {
-  return [f.inspectionType, f.areaId, f.subAreaId, f.defectId].join('|');
+  return [f.inspectionType, f.areaId, f.subAreaId, f.defectId, f.soilingAreaId ?? ''].join('|');
 }
 
-/** Rule 5: one finding per inspection type + area + sub-area + defect. */
+/** Rule 5: one finding per inspection type + area + sub-area + defect + soiling area (ADR-027). */
 export function checkDuplicateFindings({ findings }: Pick<CountedData, 'findings'>): RuleFailure[] {
   const seen = new Set<string>();
   const failures: RuleFailure[] = [];

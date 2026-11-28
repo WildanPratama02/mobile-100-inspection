@@ -126,6 +126,9 @@ export interface AdminFinding {
   classification: Classification | null;
   qty: number;
   firstRecordedAt: string;
+  /** The soiling area of a contamination or over-cement finding (ADR-027); `null` without one. */
+  soilingAreaId: string | null;
+  soilingAreaName: string | null;
 }
 
 export interface AdminTop5Place {
@@ -424,6 +427,8 @@ function detailOf(
       classification: f.severity,
       qty: f.qty,
       firstRecordedAt: f.firstRecordedAt,
+      soilingAreaId: f.soilingAreaId ?? null,
+      soilingAreaName: f.soilingAreaName ?? null,
     })),
     top5: ranked.map((place, i) => {
       const photo = photoOf.get(place.defectId);

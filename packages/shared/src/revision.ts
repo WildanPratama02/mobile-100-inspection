@@ -255,6 +255,7 @@ function withFirstRecorded(
     defectId: f.defectId,
     qty: f.qty,
     firstRecordedAt: byKey.get(findingKey(f)) ?? byDefect.get(f.defectId) ?? correctedAt,
+    ...(f.soilingAreaId ? { soilingAreaId: f.soilingAreaId } : {}),
   }));
 }
 
@@ -284,6 +285,8 @@ export interface FindingChangeRef {
   subAreaId: string;
   defectId: DefectId;
   qty: number;
+  /** ADR-027: only on a finding with a soiling area. */
+  soilingAreaId?: string;
 }
 
 /** What a correction changed (`submission_revisions.changes`, the history and the audit log, doc 02 §4.4). */
@@ -341,6 +344,7 @@ export function revisionChanges(
     subAreaId: f.subAreaId,
     defectId: f.defectId,
     qty: f.qty,
+    ...(f.soilingAreaId ? { soilingAreaId: f.soilingAreaId } : {}),
   });
   const old = new Map(before.findings.map((f) => [findingKey(f), f]));
   const now = new Map(after.findings.map((f) => [findingKey(f), f]));

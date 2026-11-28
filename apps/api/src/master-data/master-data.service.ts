@@ -49,7 +49,17 @@ export class MasterDataService {
     return this.db.transaction(
       async (tx) => {
         const version = String(await this.settings.masterVersion(tx));
-        const [users, factories, areas, families, defects, map, defectFamilies] = [
+        const [
+          users,
+          factories,
+          areas,
+          families,
+          defects,
+          map,
+          defectFamilies,
+          soilingAreas,
+          soilingMap,
+        ] = [
           await this.masterData.activeUsers(tx),
           await this.masterData.activeFactories(tx),
           await this.masterData.activeAreas(tx),
@@ -57,6 +67,8 @@ export class MasterDataService {
           await this.masterData.activeDefects(tx),
           await this.masterData.activeAreaMap(tx),
           await this.masterData.defectFamilies(tx),
+          await this.masterData.activeSoilingAreas(tx),
+          await this.masterData.activeSoilingMap(tx),
         ];
         const familyOf = new Map(defectFamilies.map((d) => [d.defectId, d.familyId]));
         return {
@@ -73,6 +85,9 @@ export class MasterDataService {
               : [{ id, name, classification, description, familyId }];
           }),
           map,
+          // ADR-027: the soiling areas a finding of a sub-area and CTQ classification must choose from.
+          soilingAreas,
+          soilingMap,
         };
       },
       { isolation: 'REPEATABLE READ', readOnly: true },

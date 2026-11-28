@@ -9,6 +9,7 @@ import {
   type DefectId,
   type Finding,
   type PhotoRule,
+  type SoilingMapEntry,
   type SubmissionRequest,
   type Totals,
 } from '@m100/shared';
@@ -156,6 +157,11 @@ export class SubmissionValidator {
       q,
     );
 
+    const soilingRows = await this.masterData.findSoilingMap(
+      unique(findings.flatMap((f) => (f.soilingAreaId ? [f.soilingAreaId] : []))),
+      q,
+    );
+
     const resolved = findings.map((f, i): Finding => {
       const at = `findings[${i}]`;
       if (!defects.has(f.defectId)) {
@@ -181,14 +187,19 @@ export class SubmissionValidator {
           message: 'Defect tidak pernah dipetakan ke sub-area ini.',
         });
       }
+      const familyId = row?.familyId ?? f.familyId ?? '';
+      // Rule 5a (ADR-027): a soiling area, when sent, belongs to the finding's sub-area and CTQ classification.
+      const soilingFailure = soilingFailureOf(soilingRows, f, familyId, at);
+      if (soilingFailure) failures.push(soilingFailure);
       return {
         inspectionType: f.inspectionType,
         areaId: f.areaId,
         subAreaId: f.subAreaId,
-        familyId: row?.familyId ?? f.familyId ?? '',
+        familyId,
         defectId: f.defectId,
         qty: f.qty,
         firstRecordedAt: f.firstRecordedAt,
+        ...(f.soilingAreaId ? { soilingAreaId: f.soilingAreaId } : {}),
       };
     });
 
@@ -199,6 +210,31 @@ export class SubmissionValidator {
       defects,
     };
   }
+}
+
+/**
+ * Rule 5a (doc 04 §4.2, ADR-027): a finding's `soilingAreaId`, when present, must have a soiling map row, active
+ * or not, for the finding's sub-area and CTQ classification. A finding without one is accepted (older tablets,
+ * defects without a list).
+ */
+export function soilingFailureOf(
+  rows: readonly Pick<SoilingMapEntry, 'subAreaId' | 'familyId' | 'soilingAreaId'>[],
+  f: { subAreaId: string; soilingAreaId?: string },
+  familyId: string,
+  at: string,
+): Failure | undefined {
+  if (!f.soilingAreaId) return undefined;
+  const mapped = rows.some(
+    (r) =>
+      r.soilingAreaId === f.soilingAreaId && r.subAreaId === f.subAreaId && r.familyId === familyId,
+  );
+  return mapped
+    ? undefined
+    : {
+        path: `${at}.soilingAreaId`,
+        code: 'INVALID',
+        message: 'Area soiling tidak berlaku untuk defect ini.',
+      };
 }
 
 /** The finding's map row, active or not (a deactivated row is still accepted); an active one first. */

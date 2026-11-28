@@ -48,9 +48,9 @@ import {
   type VersionRecord,
 } from '../../repositories/submission-revision.repository';
 import { MULTIPART_LIMITS, readSubmissionParts, sha256Hex } from '../../submissions/multipart';
-import { MAX_FINDINGS } from '../../submissions/submission-schema';
+import { MAX_FINDINGS, soilingAreaId } from '../../submissions/submission-schema';
 import { KeyedLock } from '../../submissions/submission.service';
-import { mapRowOf } from '../../submissions/submission-validator';
+import { mapRowOf, soilingFailureOf } from '../../submissions/submission-validator';
 import { type AdminSubmissionDetail, SubmissionsAdminService } from './submissions-admin.service';
 
 /** The JSON part of a correction (doc 04 §8.1). */
@@ -100,6 +100,7 @@ const revisionSchema = z.strictObject({
         qty: z.int().min(1),
         // Set by the API (doc 02 §4.4); accepted and ignored so the form may send findings as it read them.
         firstRecordedAt: moment.optional(),
+        soilingAreaId: soilingAreaId.optional(),
       }),
     )
     .max(MAX_FINDINGS),
@@ -299,6 +300,10 @@ export class RevisionsAdminService {
       request.findings.map(({ subAreaId, defectId: d }) => ({ subAreaId, defectId: d })),
       q,
     );
+    const soilingRows = await this.masterData.findSoilingMap(
+      unique(request.findings.flatMap((f) => (f.soilingAreaId ? [f.soilingAreaId] : []))),
+      q,
+    );
     const findings = request.findings.map((f, i): RevisionFinding => {
       const at = `findings[${i}]`;
       if (!defects.has(f.defectId)) {
@@ -324,13 +329,18 @@ export class RevisionsAdminService {
           message: 'Defect tidak dipetakan ke sub-area ini.',
         });
       }
+      const familyId = row?.familyId ?? f.familyId ?? '';
+      // Rule 5a (ADR-027), the same as a tablet submission.
+      const soilingFailure = soilingFailureOf(soilingRows, f, familyId, at);
+      if (soilingFailure) failures.push(soilingFailure);
       return {
         inspectionType: f.inspectionType,
         areaId: f.areaId,
         subAreaId: f.subAreaId,
-        familyId: row?.familyId ?? f.familyId ?? '',
+        familyId,
         defectId: f.defectId,
         qty: f.qty,
+        ...(f.soilingAreaId ? { soilingAreaId: f.soilingAreaId } : {}),
       };
     });
     return { base, failures, poMaster, userLevel, orderQty, defects, findings };

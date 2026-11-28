@@ -31,6 +31,15 @@ export const COLUMNS = [
   'Defect Category',
 ];
 export const LEGACY_COLUMNS = ['Legacy Defect ID', 'FTW Defect Code'];
+/** ADR-027, sheet `Soiling Areas`: the columns of `soiling-areas.csv` as they are. */
+export const SOILING_COLUMNS = [
+  'Code Area',
+  'Code Sub-Area',
+  'CTQ Defect Code',
+  'Soiling Area Code',
+  'Soiling Area',
+  'Sort',
+];
 
 /** Owner decisions of 28 Nov 2026 on CTQ codes written two ways in the source. */
 const CTQ_NAMES = {
@@ -152,18 +161,49 @@ function legacySheet(rows) {
   };
 }
 
+/** `soiling-areas.csv` (ADR-027): header and rows of plain cells, no quoting needed. */
+export function soilingRows(csv) {
+  const lines = csv
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .filter((line) => line.trim());
+  const header = lines[0].split(',');
+  if (header.join(',') !== SOILING_COLUMNS.join(',')) {
+    throw new Error(`soiling-areas.csv header is "${header.join(',')}"`);
+  }
+  return lines.slice(1).map((line) => line.split(','));
+}
+
+function soilingSheet(rows) {
+  return {
+    sheet: 'Soiling Areas',
+    stickyRowsCount: 1,
+    columns: [10, 14, 16, 18, 22, 8].map((width) => ({ width })),
+    data: [header(SOILING_COLUMNS), ...rows.map((r) => r.map((v) => text(v)))],
+  };
+}
+
 async function main() {
   const rows = catalogueRows(readFileSync(join(mappingDir, 'defect-ctq.md'), 'utf8'));
   const legacy = legacyRows(readFileSync(join(mappingDir, 'legacy-defect-map.csv'), 'utf8'));
+  const soiling = soilingRows(readFileSync(join(mappingDir, 'soiling-areas.csv'), 'utf8'));
   const ctq = join(mappingDir, 'defect-mapping-ctq.xlsx');
-  await writeExcelFile([defectsSheet(rows), legacySheet(legacy)]).toFile(ctq);
+  await writeExcelFile([defectsSheet(rows), legacySheet(legacy), soilingSheet(soiling)]).toFile(
+    ctq,
+  );
 
   const examples = rows.filter((r) => ['100.01', '320.01', '1400'].includes(r.code));
   const template = join(mappingDir, 'defect-mapping-template.xlsx');
-  await writeExcelFile([defectsSheet(examples), legacySheet(legacy.slice(0, 1))]).toFile(template);
+  // The template's soiling example refers to a sub-area and CTQ of its own Defects rows (320 and 51.6).
+  const soilingExample = [['300', '320', '51.6', 'S05', 'TOE CAP', '1']];
+  await writeExcelFile([
+    defectsSheet(examples),
+    legacySheet(legacy.slice(0, 1)),
+    soilingSheet(soilingExample),
+  ]).toFile(template);
 
   process.stdout.write(
-    `${rows.length} defects, ${legacy.length} legacy rows\n  ${ctq}\n  ${template}\n`,
+    `${rows.length} defects, ${legacy.length} legacy rows, ${soiling.length} soiling rows\n  ${ctq}\n  ${template}\n`,
   );
 }
 

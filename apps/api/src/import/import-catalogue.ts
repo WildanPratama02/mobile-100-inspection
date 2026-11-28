@@ -11,13 +11,19 @@ import type { UpsertCounts } from '../repositories/upsert';
 import type { ImportRepositories } from './import-master';
 import type { ParsedCatalogue, StoredCatalogue } from './parse-catalogue';
 
-export type CatalogueCounts = Record<CatalogueTable | 'legacy_defect_map', UpsertCounts>;
+/** ADR-027: the soiling tables, written and archived only when the file has a `Soiling Areas` sheet. */
+type SoilingTable = 'soiling_areas' | 'soiling_area_map';
+
+export type CatalogueCounts = Record<
+  CatalogueTable | 'legacy_defect_map' | SoilingTable,
+  UpsertCounts
+>;
 
 export interface CatalogueImportResult {
   dryRun: boolean;
   tables: CatalogueCounts;
   /** Ids archived (or, in a dry run, to be archived) per table; empty without `archiveMissing`. */
-  archived: Record<CatalogueTable, string[]>;
+  archived: Record<CatalogueTable | SoilingTable, string[]>;
   changed: boolean;
   masterVersion: number;
 }
@@ -43,6 +49,7 @@ export async function loadStoredCatalogue(q: Queryable): Promise<StoredCatalogue
     'SELECT id, area_id FROM sub_areas',
   );
   const defects = await q.query<{ id: string }>('SELECT id FROM defects');
+  const families = await q.query<{ id: string }>('SELECT id FROM families');
   // A defect is placed by its map row; one that findings use keeps its place (decision 7).
   const used = await q.query<{
     defect_id: string;
@@ -60,6 +67,7 @@ export async function loadStoredCatalogue(q: Queryable): Promise<StoredCatalogue
   return {
     subAreaAreas: new Map(subAreas.rows.map((r) => [r.id, r.area_id])),
     defectIds: new Set(defects.rows.map((r) => r.id)),
+    familyIds: new Set(families.rows.map((r) => r.id)),
     usedPlacements: new Map(
       used.rows.map((r) => [
         r.defect_id,
@@ -69,13 +77,17 @@ export async function loadStoredCatalogue(q: Queryable): Promise<StoredCatalogue
   };
 }
 
-const EMPTY_ARCHIVE = (): Record<CatalogueTable, string[]> => ({
+const EMPTY_ARCHIVE = (): Record<CatalogueTable | SoilingTable, string[]> => ({
   areas: [],
   sub_areas: [],
   families: [],
   defects: [],
   area_map: [],
+  soiling_areas: [],
+  soiling_area_map: [],
 });
+
+const NO_CHANGE: UpsertCounts = { inserted: 0, updated: 0, unchanged: 0 };
 
 export async function importCatalogue(
   db: Database,
@@ -95,6 +107,13 @@ export async function importCatalogue(
         defects: await masterData.upsertDefects(parsed.defects, tx),
         area_map: await masterData.upsertAreaMap(parsed.areaMap, tx),
         legacy_defect_map: await masterData.upsertLegacyMap(parsed.legacy, options.actor, tx),
+        // ADR-027: after the sub-areas and CTQ classifications they refer to.
+        soiling_areas: parsed.soiling
+          ? await masterData.upsertSoilingAreas(parsed.soiling.areas, tx)
+          : NO_CHANGE,
+        soiling_area_map: parsed.soiling
+          ? await masterData.upsertSoilingMap(parsed.soiling.map, tx)
+          : NO_CHANGE,
       };
       const archived = EMPTY_ARCHIVE();
       if (options.archiveMissing) {
@@ -108,6 +127,18 @@ export async function importCatalogue(
         // Children first, so an archived parent never has an active child.
         for (const table of [...CATALOGUE_TABLES].reverse()) {
           archived[table] = await masterData.archiveMissing(table, keep[table], options.actor, tx);
+        }
+        // Without a `Soiling Areas` sheet the soiling data is left alone (ADR-027 decision 7).
+        if (parsed.soiling) {
+          Object.assign(
+            archived,
+            await masterData.archiveMissingSoiling(
+              parsed.soiling.areas.map((a) => a.id),
+              parsed.soiling.map,
+              options.actor,
+              tx,
+            ),
+          );
         }
       }
       const changed =

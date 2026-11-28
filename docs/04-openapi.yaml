@@ -1325,6 +1325,32 @@ components:
               subAreaId: { type: string }
               familyId: { type: string }
               defectId: { $ref: '#/components/schemas/DefectId' }
+        soilingAreas:
+          type: array
+          description: Active soiling areas (ADR-027). Missing from an API before 2.6.
+          items:
+            type: object
+            required: [id, name, order]
+            properties:
+              id: { $ref: '#/components/schemas/SoilingAreaId' }
+              name: { type: string, examples: ['TOE CAP'] }
+              order: { type: integer }
+        soilingMap:
+          type: array
+          description: Active soiling map rows (ADR-027). A defect of this sub-area and CTQ classification (familyId) must be recorded at one of these soiling areas.
+          items:
+            type: object
+            required: [subAreaId, familyId, soilingAreaId, order]
+            properties:
+              subAreaId: { type: string, examples: ['340'] }
+              familyId: { type: string, examples: ['51.4'] }
+              soilingAreaId: { $ref: '#/components/schemas/SoilingAreaId' }
+              order: { type: integer }
+
+    SoilingAreaId:
+      type: string
+      pattern: '^S[0-9]{2,3}$'
+      examples: ['S05']
 
     Po:
       type: object
@@ -1350,6 +1376,9 @@ components:
         defectId: { $ref: '#/components/schemas/DefectId' }
         qty: { type: integer, minimum: 1 }
         firstRecordedAt: { type: string, format: date-time, description: 'Breaks ties in slot order (doc 02 §6.2).' }
+        soilingAreaId:
+          $ref: '#/components/schemas/SoilingAreaId'
+          description: 'ADR-027: the soiling area of a contamination or over-cement finding; mapped to the sub-area and CTQ (doc 04 §4.2 rule 5a). Optional: a finding without it is accepted.'
 
     SubmissionRequest:
       type: object
@@ -1677,6 +1706,8 @@ components:
                   classification: { $ref: '#/components/schemas/Classification' }
                   qty: { type: integer, minimum: 1 }
                   firstRecordedAt: { type: string, format: date-time }
+                  soilingAreaId: { type: [string, 'null'], description: 'ADR-027; null without a soiling area.' }
+                  soilingAreaName: { type: [string, 'null'], description: 'Snapshot of the soiling area name (ADR-027); null without one.' }
             top5:
               type: array
               maxItems: 5
@@ -1751,6 +1782,7 @@ components:
                     properties:
                       defectName: { type: string }
                       severity: { $ref: '#/components/schemas/Classification' }
+                      soilingAreaName: { type: string, description: 'ADR-027; only with soilingAreaId.' }
             totals: { $ref: '#/components/schemas/SubmissionResult/properties/totals' }
         photos:
           type: array
@@ -1807,6 +1839,7 @@ components:
               defectId: { $ref: '#/components/schemas/DefectId' }
               qty: { type: integer, minimum: 1 }
               firstRecordedAt: { type: string, format: date-time, description: 'Ignored.' }
+              soilingAreaId: { $ref: '#/components/schemas/SoilingAreaId' }
         photos:
           type: array
           maxItems: 2000

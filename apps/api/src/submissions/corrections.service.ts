@@ -74,6 +74,9 @@ export interface Correction {
       firstRecordedAt: string;
       defectName: string;
       severity: Classification | null;
+      /** ADR-027: only on a finding with a soiling area. */
+      soilingAreaId?: string;
+      soilingAreaName?: string;
     }[];
     totals: {
       qtyInspection: number;
@@ -204,6 +207,12 @@ function correctionOf(record: VersionRecord): Correction {
         firstRecordedAt: f.firstRecordedAt,
         defectName: f.defectName,
         severity: f.severity,
+        ...(f.soilingAreaId
+          ? {
+              soilingAreaId: f.soilingAreaId,
+              soilingAreaName: f.soilingAreaName ?? f.soilingAreaId,
+            }
+          : {}),
       })),
       totals,
     },
