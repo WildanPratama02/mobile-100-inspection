@@ -450,9 +450,15 @@ Parser and import for the format of ADR-026 decision 7 (`import-master --mapping
 - [x] Jest: a submission with FTW defects and photos `320.04.jpg`; a submission of a session started on the old catalogue after the switch is accepted (`201`); an ADR-019 and an ADR-008 payload as before.
 
 ### T10.5 Admin app: Super Admin and full master editing
-A5 editor (areas, sub-areas, CTQ, defects with description and category, map, legacy map), edit of every master table for Super Admins, delete with the archive notice, the **Arsip** filter and restore, roles in A6, `admin:create --role super_admin`.
-- [ ] Jest: an `admin` gets `403 FORBIDDEN` on delete, restore, code edits and roles; the last active super_admin cannot lose the role; every change writes one `audit_log` row and bumps `master_version`.
-- [ ] Playwright: a super_admin edits a defect description, deletes an unused CTQ (gone) and a used defect (archived, still on the submission detail), restores it; an admin sees no delete.
+Split into two independently validated commits.
+
+**T10.5a: API.** Role in the principal and `/admin/me`; `@SuperAdmin()` checked by the session guard; Super Admin role assignment with self-change and last-active-Super-Admin protection; CLI `--role` and `--set-role` for bootstrap. Catalogue CRUD (areas, sub-areas, CTQ, defects, area map, legacy map), full existing master editing, usage, layered delete and inactive restore. Lists hide archives unless `archived=true`; PO filtering happens before the result limit. Master mutations, audit and version increment share one transaction; a used code cannot change. Template download uses the workbook already copied by the release builder. OpenAPI includes the endpoints and role/error contracts.
+- [x] Jest with PostgreSQL: an admin gets `403 FORBIDDEN` on delete, restore, code edits, roles and `archiveMissing`; the last active Super Admin cannot lose the role; each master change writes one audit row and bumps `master_version`.
+- [x] Jest: unused CTQ deletion, used-defect archiving with submission detail preserved, inactive restore, used-code rejection, catalogue editing and template download; OpenAPI contracts checked.
+
+**T10.5b: admin UI (pending).** A2-A4 full editing, delete/archive dialog, Arsip filter and restore; A5 catalogue editor tabs and import options; A6 role chip, creation and role change. Restricted actions hidden from ordinary admins.
+- [ ] Vitest components for role visibility, editors and delete/restore flows.
+- [ ] Playwright: a Super Admin edits a defect description, deletes an unused CTQ (gone) and a used defect (archived, still on the submission detail), restores it; an admin sees no delete.
 
 ### T10.6 Tablet Defect screen
 Area buttons with counts and the Trefoil, the Upper modal, CTQ and FTW levels with description, code and category chip, breadcrumb; exports and the history with FTW code and description.

@@ -86,6 +86,15 @@ export const PROBLEMS = {
     detail: 'Akun dikunci 10 menit karena terlalu banyak percobaan.',
   },
   NOT_FOUND: { status: 404, title: 'Not found', retryable: false },
+  // ADR-026: the action needs the super_admin role.
+  FORBIDDEN: {
+    status: 403,
+    title: 'Forbidden',
+    retryable: false,
+    detail: 'Hanya Super Admin yang dapat melakukan ini.',
+  },
+  // ADR-026: a code of a row in use, or the last active Super Admin.
+  IN_USE: { status: 409, title: 'In use', retryable: false },
   CONFLICT: { status: 409, title: 'Conflict', retryable: false },
   // ADR-024: another admin saved a correction of the submission first (doc 04 §8.1).
   REVISION_CONFLICT: {

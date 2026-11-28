@@ -132,7 +132,7 @@ describe('/v1/admin/admins (doc 05 §20.6, A15)', () => {
     await signIn('ana');
     const audit = await auditOf(added.id);
     expect(audit).toEqual([
-      { actor: 'admin:qip.digital', action: 'create', details: { username: 'ana' } },
+      { actor: 'admin:qip.digital', action: 'create', details: { username: 'ana', role: 'admin' } },
     ]);
     expect(JSON.stringify(audit)).not.toContain(PASSWORD);
   });
@@ -314,5 +314,47 @@ describe('GET /v1/admin/audit-log (doc 05 §20.6, A16)', () => {
       const res = await admin()[method]('/v1/admin/audit-log').send({});
       expect(res.status).toBe(404);
     }
+  });
+});
+
+describe('T10.5a admin roles', () => {
+  afterEach(async () => {
+    await testDb.client.query("UPDATE admins SET role = 'admin'");
+  });
+
+  it('only lets a Super Admin create and change another account role, with one audit row per change', async () => {
+    expectProblem(
+      await admin()
+        .post('/v1/admin/admins')
+        .send({ username: 'forbidden-super', password: PASSWORD, role: 'super_admin' }),
+      403,
+      'FORBIDDEN',
+    );
+    await testDb.client.query("UPDATE admins SET role = 'super_admin' WHERE id = $1", [selfId]);
+    const created = await admin()
+      .post('/v1/admin/admins')
+      .send({ username: 'role-target', password: PASSWORD, role: 'super_admin' });
+    expectMatchesSpec(created, 'post', '/admin/admins');
+    const account = created.body as AdminAccount;
+    expect(account.role).toBe('super_admin');
+    const changed = await admin().patch(`/v1/admin/admins/${account.id}`).send({ role: 'admin' });
+    expectMatchesSpec(changed, 'patch', '/admin/admins/{id}');
+    expect((changed.body as AdminAccount).role).toBe('admin');
+    expect((await auditOf(account.id)).map((a) => a.action)).toEqual(['create', 'set_role']);
+    const own = await admin().patch(`/v1/admin/admins/${selfId}`).send({ role: 'admin' });
+    const problem = expectProblem(own, 422, 'VALIDATION_FAILED');
+    expect(problem.errors![0]).toMatchObject({ path: 'role', code: 'SELF' });
+  });
+
+  it('refuses deactivating the last active Super Admin', async () => {
+    const target = await create('last-super');
+    await testDb.client.query("UPDATE admins SET role = 'super_admin' WHERE id = $1", [target.id]);
+    const before = await auditOf(target.id);
+    expectProblem(
+      await admin().patch(`/v1/admin/admins/${target.id}`).send({ active: false }),
+      409,
+      'IN_USE',
+    );
+    expect(await auditOf(target.id)).toEqual(before);
   });
 });

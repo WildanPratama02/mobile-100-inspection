@@ -68,7 +68,7 @@ describe('createAdmin', () => {
     expect(await verifyPassword(admin.passwordHash, STRONG)).toBe(true);
     const audit = await auditOf(admin.id);
     expect(audit).toEqual([
-      { actor, action: 'create', entity: 'admins', details: { username: 'qip.digital' } },
+      { actor, action: 'create', entity: 'admins', details: { username: 'qip.digital', role: 'admin' } },
     ]);
     expect(JSON.stringify(audit)).not.toContain(STRONG);
     expect(JSON.stringify(audit)).not.toContain('argon2');

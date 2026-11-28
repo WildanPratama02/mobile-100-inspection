@@ -1,6 +1,6 @@
 import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { type AuthRequest, authLevel, isAdminLevel } from '../auth/auth.decorator';
+import { type AuthRequest, authLevel, isAdminLevel, needsSuperAdmin } from '../auth/auth.decorator';
 import { ApiProblem } from '../errors/problem';
 import { ADMIN_REPOSITORY, type AdminRepository } from '../repositories/admin.repository';
 import { AdminDb } from './admin-db';
@@ -45,7 +45,10 @@ export class AdminGuard implements CanActivate {
     if (!admin?.active || admin.username !== claims.sub) {
       throw new ApiProblem('ADMIN_AUTH_REQUIRED');
     }
-    req.admin = { id: admin.id, username: admin.username };
+    req.admin = { id: admin.id, username: admin.username, role: admin.role };
+    if (needsSuperAdmin(this.reflector, context) && admin.role !== 'super_admin') {
+      throw new ApiProblem('FORBIDDEN');
+    }
     return true;
   }
 }

@@ -234,7 +234,7 @@ describe('the admin session', () => {
     expectMatchesSpec(res, 'get', '/admin/me');
     expect(res.status).toBe(200);
     const body = res.body as { username: string; lastLoginAt: string };
-    expect(Object.keys(body).sort()).toEqual(['lastLoginAt', 'username']);
+    expect(Object.keys(body).sort()).toEqual(['lastLoginAt', 'role', 'username']);
     expect(body.username).toBe('qip.digital');
     expect(body.lastLoginAt).toMatch(/\+07:00$/);
   });

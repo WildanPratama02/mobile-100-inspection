@@ -145,3 +145,28 @@ describe('pnpm admin:create --dev-default', () => {
     expect(again.output).toBe(`Admin "admin" already exists in ${devDb.name}; nothing changed.\n`);
   });
 });
+
+describe('T10.5a CLI Super Admin bootstrap', () => {
+  it('creates the first Super Admin and prevents removing the last active role', async () => {
+    const created = await run(['--username', 'first-super', '--role', 'super_admin'], {
+      stdin: 'a-strong-password-1\n',
+    });
+    expect(created.error).toBeUndefined();
+    expect(created.output).toContain('as Super Admin');
+    const before = await rows();
+    const demote = await run(['--username', 'first-super', '--set-role', 'admin']);
+    expect(demote.error?.message).toContain('last active super admin');
+    expect(await rows()).toEqual(before);
+    const promoted = await run(['--username', 'qip.digital', '--set-role', 'super_admin']);
+    expect(promoted.error).toBeUndefined();
+    const demoted = await run(['--username', 'first-super', '--set-role', 'admin']);
+    expect(demoted.error).toBeUndefined();
+    const { rows: accounts } = await testDb.client.query(
+      "SELECT username, role FROM admins WHERE username IN ('first-super','qip.digital') ORDER BY username",
+    );
+    expect(accounts).toEqual([
+      { username: 'first-super', role: 'admin' },
+      { username: 'qip.digital', role: 'super_admin' },
+    ]);
+  });
+});

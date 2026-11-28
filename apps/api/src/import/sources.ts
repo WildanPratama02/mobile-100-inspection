@@ -345,3 +345,13 @@ export async function readCatalogue(
   }
   return sheets;
 }
+
+/** `name` in `reference/mapping/` of the nearest ancestor that has it (the repository root, or a release folder). */
+export function findReferenceFile(name: string, from: string = __dirname): string {
+  for (let dir = resolve(from); ; dir = dirname(dir)) {
+    if (readdirSafe(join(dir, 'reference', 'mapping')).includes(name)) {
+      return join(dir, 'reference', 'mapping', name);
+    }
+    if (dirname(dir) === dir) throw new SourceError(`No ${name} in reference/mapping`);
+  }
+}

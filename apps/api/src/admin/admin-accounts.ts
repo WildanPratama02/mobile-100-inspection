@@ -7,6 +7,7 @@ import { type Database, currentDatabase } from '../db/database';
 import {
   type Admin,
   type AdminRepository,
+  type AdminRole,
   PgAdminRepository,
 } from '../repositories/admin.repository';
 import {
@@ -32,6 +33,8 @@ export type AdminAccountRefusal =
   | 'NOT_FOUND'
   | 'SELF'
   | 'LAST_ACTIVE_ADMIN'
+  | 'LAST_SUPER_ADMIN'
+  | 'OWN_ROLE'
   | 'DEV_DEFAULT_REFUSED';
 
 /** A change refused before anything was written. */
@@ -58,15 +61,77 @@ export function usernameProblem(username: string): string | null {
   return null;
 }
 
-/** Adds an active admin with `password` (≥ 10 characters). */
+/** Adds an active admin with `password` (≥ 10 characters), as `role` (default `admin`, ADR-026). */
 export async function createAdmin(
   db: Database,
   repos: AdminAccountRepositories,
-  { username, password, actor }: { username: string; password: string; actor: Actor },
+  {
+    username,
+    password,
+    actor,
+    role = 'admin',
+  }: { username: string; password: string; actor: Actor; role?: AdminRole },
 ): Promise<Admin> {
   checkUsername(username);
   checkPassword(password);
-  return insertAdmin(db, repos, username, await hashPassword(password), actor);
+  return insertAdmin(db, repos, username, await hashPassword(password), actor, role);
+}
+
+/** The active `super_admin` ids among the locked active admins of `tx`. */
+async function activeSuperAdmins(
+  repos: AdminAccountRepositories,
+  tx: Parameters<AdminRepository['lockActive']>[0],
+): Promise<number[]> {
+  const ids = await repos.admins.lockActive(tx);
+  const admins: (Admin | null)[] = [];
+  for (const id of ids) admins.push(await repos.admins.findById(id, tx));
+  return admins.filter((a) => a?.role === 'super_admin').map((a) => a!.id);
+}
+
+/**
+ * Gives the admin `id` the role `role` (ADR-026 decision 6). Refused for the admin acting (`actorId`) and when it
+ * would leave no active `super_admin`; the active rows stay locked until the end. No change returns the admin.
+ */
+export async function setAdminRole(
+  db: Database,
+  repos: AdminAccountRepositories,
+  { id, role, actor, actorId }: { id: number; role: AdminRole; actor: Actor; actorId?: number },
+): Promise<Admin> {
+  return db.transaction(async (tx) => {
+    const supers = await activeSuperAdmins(repos, tx);
+    const admin = await repos.admins.findById(id, tx);
+    if (!admin) throw new AdminAccountError('NOT_FOUND', `No admin has the id ${id}`);
+    if (admin.role === role) return admin;
+    if (id === actorId) {
+      throw new AdminAccountError('OWN_ROLE', 'An admin cannot change their own role');
+    }
+    if (role !== 'super_admin' && admin.active && supers.length <= 1 && supers.includes(id)) {
+      throw new AdminAccountError('LAST_SUPER_ADMIN', 'The last active super admin keeps the role');
+    }
+    await repos.admins.setRole(id, role, tx);
+    await repos.auditLog.append(
+      {
+        actor,
+        action: 'set_role',
+        entity: 'admins',
+        entityId: String(id),
+        details: { username: admin.username, old: { role: admin.role }, new: { role } },
+      },
+      tx,
+    );
+    return (await repos.admins.findById(id, tx))!;
+  });
+}
+
+/** Sets the role of the admin `username` (CLI `admin:create --set-role`), with the rules of `setAdminRole`. */
+export async function setAdminRoleByUsername(
+  db: Database,
+  repos: AdminAccountRepositories,
+  { username, role, actor }: { username: string; role: AdminRole; actor: Actor },
+): Promise<Admin> {
+  const admin = await repos.admins.findByUsername(username);
+  if (!admin) throw new AdminAccountError('NOT_FOUND', `No admin has the username "${username}"`);
+  return setAdminRole(db, repos, { id: admin.id, role, actor });
 }
 
 /** Gives the admin `username` a new password (≥ 10 characters); clears a lock. Does not reactivate. */
@@ -118,6 +183,18 @@ export async function deactivateAdmin(
         'LAST_ACTIVE_ADMIN',
         'The last active admin cannot be deactivated',
       );
+    }
+    if (admin.role === 'super_admin') {
+      const others: (Admin | null)[] = [];
+      for (const otherId of active.filter((a) => a !== id)) {
+        others.push(await repos.admins.findById(otherId, tx));
+      }
+      if (!others.some((a) => a?.role === 'super_admin')) {
+        throw new AdminAccountError(
+          'LAST_SUPER_ADMIN',
+          'The last active super admin cannot be deactivated',
+        );
+      }
     }
     await repos.admins.setActive(id, false, tx);
     await repos.auditLog.append(
@@ -222,18 +299,23 @@ async function insertAdmin(
   username: string,
   passwordHash: string,
   actor: Actor,
+  role: AdminRole = 'admin',
 ): Promise<Admin> {
   try {
     return await db.transaction(async (tx) => {
       if (await repos.admins.findByUsername(username, tx)) throw taken(username);
-      const admin = await repos.admins.insert(username, passwordHash, tx);
+      let admin = await repos.admins.insert(username, passwordHash, tx);
+      if (role !== 'admin') {
+        await repos.admins.setRole(admin.id, role, tx);
+        admin = (await repos.admins.findById(admin.id, tx))!;
+      }
       await repos.auditLog.append(
         {
           actor,
           action: 'create',
           entity: 'admins',
           entityId: String(admin.id),
-          details: { username },
+          details: { username, role },
         },
         tx,
       );

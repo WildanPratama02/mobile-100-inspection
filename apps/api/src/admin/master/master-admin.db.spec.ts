@@ -16,6 +16,8 @@ import { fixtureTables } from '../../testing/master-fixtures';
 import { expectMatchesSpec, expectProblem } from '../../testing/openapi';
 import { insertSubmission, submissionRow } from '../../testing/schema-fixtures';
 import { createAdmin, pgAdminAccountRepositories } from '../admin-accounts';
+import type { AdminAreaMap, AdminDefect } from '../../repositories/master-admin.repository';
+import type { AdminSubmissionDetail } from '../submissions/submissions-admin.service';
 
 let testDb: TestDatabase;
 let db: Database;
@@ -179,6 +181,8 @@ describe('PSI users (doc 05 §20.4, A2)', () => {
       username: 'TEST FAJAR',
       level: 'PSI lv.2',
       active: true,
+      archivedAt: null,
+      archivedBy: null,
     });
     expect(await masterVersion()).toBe(version + 1);
     const after = await masterData();
@@ -236,6 +240,8 @@ describe('PSI users (doc 05 §20.4, A2)', () => {
     const list = await admin().get('/v1/admin/psi-users');
     expectMatchesSpec(list, 'get', '/admin/psi-users');
     expect(list.body).toContainEqual({
+      archivedAt: null,
+      archivedBy: null,
       id: Number(id),
       username: 'TEST GITA P',
       level: 'PSI lv.1',
@@ -299,6 +305,8 @@ describe('factories and cells (A3)', () => {
       factory: 'F 7',
       code: 'F7-01',
       active: true,
+      archivedAt: null,
+      archivedBy: null,
     });
     expectProblem(
       await admin()
@@ -362,6 +370,8 @@ describe('POs (A4)', () => {
       finished: null,
       active: true,
       source: 'admin',
+      archivedAt: null,
+      archivedBy: null,
     });
     expectProblem(
       await admin()
@@ -369,6 +379,8 @@ describe('POs (A4)', () => {
         .send({
           ...bodyOf<object>(created),
           active: undefined,
+          archivedAt: undefined,
+          archivedBy: undefined,
           finished: undefined,
           source: undefined,
         }),
@@ -442,7 +454,7 @@ describe('POs (A4)', () => {
   it('checks the search text and the PO fields', async () => {
     expectProblem(await admin().get('/v1/admin/pos?q=%2077%20'), 422, 'VALIDATION_FAILED');
     expectProblem(await admin().get('/v1/admin/pos'), 422, 'VALIDATION_FAILED');
-    for (const body of [{ orderQty: 0 }, { podd: '2026-02-30' }, { po: 'X' }, { finished: true }]) {
+    for (const body of [{ orderQty: 0 }, { podd: '2026-02-30' }, { finished: true }]) {
       expectProblem(
         await admin().patch('/v1/admin/pos/0902028839').send(body),
         422,
@@ -558,11 +570,11 @@ describe('defects and the area map (A5)', () => {
       'reactivate',
     ]);
 
-    // Names are not editable in release 1 (doc 05 §20.5).
+    // Only a Super Admin edits a name (ADR-026 decision 6).
     expectProblem(
       await admin().patch('/v1/admin/defects/D035').send({ name: 'X' }),
-      422,
-      'VALIDATION_FAILED',
+      403,
+      'FORBIDDEN',
     );
     expectProblem(
       await admin().patch('/v1/admin/defects/D999').send({ active: false }),
@@ -589,5 +601,254 @@ describe('defects and the area map (A5)', () => {
       404,
       'NOT_FOUND',
     );
+  });
+});
+
+describe('T10.5a Super Admin catalogue and layered delete', () => {
+  const remove = (entity: string, id: string) =>
+    request(app.getHttpServer())
+      .delete(`/v1/admin/${entity}/${id}`)
+      .set('Cookie', cookie)
+      .set('X-Forwarded-For', ip)
+      .set(XRW);
+  const elevate = () =>
+    testDb.client.query("UPDATE admins SET role = 'super_admin' WHERE username = 'qip.digital'");
+  afterEach(async () => {
+    await testDb.client.query("UPDATE admins SET role = 'admin' WHERE username = 'qip.digital'");
+  });
+
+  it('denies ordinary admins deletion, restore, code edits, role edits and archiveMissing without writes', async () => {
+    const version = await masterVersion();
+    expectProblem(await remove('defects', 'D035'), 403, 'FORBIDDEN');
+    expectProblem(
+      await admin().post('/v1/admin/ctq').send({ id: '99.9', name: 'Denied' }),
+      403,
+      'FORBIDDEN',
+    );
+    expectProblem(await admin().post('/v1/admin/defects/D035/restore'), 403, 'FORBIDDEN');
+    expectProblem(
+      await admin().patch('/v1/admin/defects/D035').send({ id: '999.01' }),
+      403,
+      'FORBIDDEN',
+    );
+    expectProblem(
+      await admin().patch('/v1/admin/pos/0902028839').send({ po: 'OTHER' }),
+      403,
+      'FORBIDDEN',
+    );
+    expectProblem(
+      await admin().patch('/v1/admin/admins/1').send({ role: 'super_admin' }),
+      403,
+      'FORBIDDEN',
+    );
+    expectProblem(
+      await admin()
+        .post('/v1/admin/area-map/import?archiveMissing=true')
+        .attach('file', Buffer.from('Code Area\n100'), 'catalogue.csv'),
+      403,
+      'FORBIDDEN',
+    );
+    expect(await masterVersion()).toBe(version);
+  });
+
+  it('reads role from the current account on every request and exposes it through me', async () => {
+    expect(bodyOf<{ role: string }>(await admin().get('/v1/admin/me')).role).toBe('admin');
+    await elevate();
+    const me = await admin().get('/v1/admin/me');
+    expectMatchesSpec(me, 'get', '/admin/me');
+    expect(bodyOf<{ role: string }>(me).role).toBe('super_admin');
+  });
+
+  it('creates, edits, changes an unused code and deletes a CTQ, auditing and bumping once per change', async () => {
+    await elevate();
+    const version = await masterVersion();
+    const created = await admin().post('/v1/admin/ctq').send({ id: '99.1', name: 'Unused CTQ' });
+    expectMatchesSpec(created, 'post', '/admin/ctq');
+    expect(created.status).toBe(201);
+    const renamed = await admin().patch('/v1/admin/ctq/99.1').send({ name: 'Edited CTQ' });
+    expectMatchesSpec(renamed, 'patch', '/admin/ctq/{id}');
+    const recoded = await admin().patch('/v1/admin/ctq/99.1').send({ id: '99.2' });
+    expect(bodyOf<{ id: string }>(recoded).id).toBe('99.2');
+    const usage = await admin().get('/v1/admin/ctq/99.2/usage');
+    expectMatchesSpec(usage, 'get', '/admin/{entity}/{id}/usage');
+    expect(usage.body).toMatchObject({ inUse: false, action: 'delete' });
+    const deleted = await remove('ctq', '99.2');
+    expectMatchesSpec(deleted, 'delete', '/admin/{entity}/{id}');
+    expect(bodyOf<{ action: string }>(deleted).action).toBe('deleted');
+    expect(
+      (await testDb.client.query("SELECT 1 FROM families WHERE id IN ('99.1','99.2')")).rows,
+    ).toHaveLength(0);
+    expect(await masterVersion()).toBe(version + 4);
+    expect((await auditRows('families', '99.1')).map((a) => a.action)).toEqual([
+      'create',
+      'update',
+    ]);
+    expect((await auditRows('families', '99.2')).map((a) => a.action)).toEqual([
+      'change_code',
+      'delete',
+    ]);
+  });
+
+  it('archives a defect used in a submission, keeps the detail, restores inactive and rejects a used code change', async () => {
+    await elevate();
+    const submission = await insertSubmission(
+      testDb.client,
+      submissionRow({ device_id: tablet.id, partial_no: null, partial_qty: null }),
+    );
+    const map = bodyOf<AdminAreaMap>(await admin().get('/v1/admin/area-map')).rows.find(
+      (r: { defectId: string }) => r.defectId === 'D035',
+    )!;
+    await testDb.client.query(
+      `INSERT INTO submission_findings
+      (submission_id, inspection_type, area_id, sub_area_id, family_id, defect_id, defect_name, severity, qty, first_recorded_at)
+      VALUES ($1, 'REWORK', $2, $3, $4, 'D035', 'Stored defect name', 'MINOR', 1, '2026-10-16T17:30:00Z')`,
+      [submission, map.areaId, map.subAreaId, map.familyId],
+    );
+    const version = await masterVersion();
+    const count = (await auditRows('defects', 'D035')).length;
+    expectProblem(
+      await admin().patch('/v1/admin/defects/D035').send({ id: '999.02' }),
+      409,
+      'IN_USE',
+    );
+    const edited = await admin()
+      .patch('/v1/admin/defects/D035')
+      .send({ description: 'Updated threshold' });
+    expectMatchesSpec(edited, 'patch', '/admin/defects/{id}');
+    const deleted = await remove('defects', 'D035');
+    expect(deleted.body).toMatchObject({ action: 'archived', usage: { submissions: 1 } });
+    expect(
+      bodyOf<AdminDefect[]>(await admin().get('/v1/admin/defects')).some(
+        (r: { id: string }) => r.id === 'D035',
+      ),
+    ).toBe(false);
+    expect(
+      bodyOf<AdminDefect[]>(await admin().get('/v1/admin/defects?archived=true')).find(
+        (r: { id: string }) => r.id === 'D035',
+      ),
+    ).toMatchObject({ active: false, archivedBy: 'admin:qip.digital' });
+    const detail = await admin().get(`/v1/admin/submissions/${submission}`);
+    expect(detail.status).toBe(200);
+    expect(
+      bodyOf<AdminSubmissionDetail>(detail).findings.some(
+        (f: { defectId: string }) => f.defectId === 'D035',
+      ),
+    ).toBe(true);
+    expectProblem(
+      await admin().patch('/v1/admin/defects/D035').send({ active: true }),
+      409,
+      'IN_USE',
+    );
+    const restored = await admin().post('/v1/admin/defects/D035/restore');
+    expectMatchesSpec(restored, 'post', '/admin/{entity}/{id}/restore');
+    expect(restored.body).toEqual({ restored: true });
+    expect(
+      bodyOf<AdminDefect[]>(await admin().get('/v1/admin/defects')).find(
+        (r: { id: string }) => r.id === 'D035',
+      ),
+    ).toMatchObject({ active: false, archivedAt: null, archivedBy: null });
+    expect(await masterVersion()).toBe(version + 3);
+    expect((await auditRows('defects', 'D035')).slice(count).map((a) => a.action)).toEqual([
+      'update',
+      'archive',
+      'restore',
+    ]);
+  });
+
+  it('counts direct defect CTQ references and refuses changing their CTQ code', async () => {
+    await elevate();
+    expect(
+      (await admin().post('/v1/admin/ctq').send({ id: '99.3', name: 'Direct reference' })).status,
+    ).toBe(201);
+    expect(
+      (
+        await admin().post('/v1/admin/defects').send({
+          id: '999.03',
+          name: 'TEST',
+          description: 'threshold',
+          classification: 'MINOR',
+          ctqCode: '99.3',
+        })
+      ).status,
+    ).toBe(201);
+    const usage = await admin().get('/v1/admin/ctq/99.3/usage');
+    expect(usage.body).toMatchObject({ inUse: true, masterRows: 1 });
+    expectProblem(await admin().patch('/v1/admin/ctq/99.3').send({ id: '99.4' }), 409, 'IN_USE');
+  });
+
+  it('serves the released workbook template', async () => {
+    const res = await admin()
+      .get('/v1/admin/area-map/template')
+      .buffer(true)
+      .parse((res: request.Response, done: (err: Error | null, body: Buffer) => void) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => done(null, Buffer.concat(chunks)));
+      });
+    expect(res.status).toBe(200);
+    expect(res.headers['content-disposition']).toContain('defect-mapping-template.xlsx');
+    expect(res.headers['content-type']).toContain('spreadsheetml.sheet');
+    expect(Buffer.isBuffer(res.body)).toBe(true);
+    expect(bodyOf<Buffer>(res).subarray(0, 2).toString()).toBe('PK');
+  });
+
+  it('edits areas, sub-areas, map rows and legacy mappings through the documented contract', async () => {
+    await elevate();
+    const version = await masterVersion();
+    for (const [entity, input, update] of [
+      ['areas', { id: '998', name: 'TEST AREA', sort: 99 }, { name: 'Edited area' }],
+      ['sub-areas', { id: '998', areaId: '998', name: 'TEST SUB', sort: 99 }, { sort: 98 }],
+      [
+        'area-map',
+        { id: 'T105-MAP', areaId: '998', subAreaId: '998', familyId: '99.3', defectId: '999.03' },
+        { active: false },
+      ],
+      ['legacy-map', { legacyDefectId: 'D001', defectId: '999.03' }, { defectId: '999.03' }],
+    ] as const) {
+      const created = await admin().post(`/v1/admin/${entity}`).send(input);
+      expectMatchesSpec(created, 'post', `/admin/${entity}`);
+      expect(created.status).toBe(201);
+      const key = 'id' in input ? input.id : input.legacyDefectId;
+      const updated = await admin().patch(`/v1/admin/${entity}/${key}`).send(update);
+      expectMatchesSpec(updated, 'patch', `/admin/${entity}/{id}`);
+      expect(updated.status).toBe(200);
+    }
+    // The legacy PATCH repeats its value, so it creates no extra audit/version change.
+    expect(await masterVersion()).toBe(version + 7);
+    for (const entity of ['areas', 'sub-areas', 'ctq', 'legacy-map']) {
+      expectMatchesSpec(await admin().get(`/v1/admin/${entity}`), 'get', `/admin/${entity}`);
+    }
+    expectProblem(await admin().patch('/v1/admin/areas/998').send({ id: '997' }), 409, 'IN_USE');
+  });
+
+  it('changes an unused PO number but refuses a used one, and filters archived POs', async () => {
+    await elevate();
+    const created = await admin().post('/v1/admin/pos').send({
+      po: 'T105-PO',
+      article: '',
+      model: '',
+      destination: '',
+      orderQty: 1,
+      podd: null,
+      crd: null,
+    });
+    expect(created.status).toBe(201);
+    const renamed = await admin().patch('/v1/admin/pos/T105-PO').send({ po: 'T105-RENAMED' });
+    expectMatchesSpec(renamed, 'patch', '/admin/pos/{po}');
+    expect(bodyOf<{ po: string }>(renamed).po).toBe('T105-RENAMED');
+    expectProblem(
+      await admin().patch('/v1/admin/pos/0902028839').send({ po: 'T105-USED' }),
+      409,
+      'IN_USE',
+    );
+    const removed = await remove('pos', '0902028839');
+    expect(removed.body).toMatchObject({ action: 'archived' });
+    expect(bodyOf<{ po: string }[]>(await admin().get('/v1/admin/pos?q=0902028839'))).toHaveLength(
+      0,
+    );
+    expect(
+      bodyOf<{ po: string }[]>(await admin().get('/v1/admin/pos?q=0902028839&archived=true')),
+    ).toHaveLength(1);
+    expect((await admin().post('/v1/admin/pos/0902028839/restore')).status).toBe(200);
   });
 });

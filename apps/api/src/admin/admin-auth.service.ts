@@ -35,6 +35,8 @@ const changePasswordSchema = z.strictObject({ currentPassword: password, newPass
 /** `GET /admin/me`. */
 export interface AdminMe {
   username: string;
+  /** ADR-026: the app shows Super Admin actions only to a `super_admin`. */
+  role: 'admin' | 'super_admin';
   lastLoginAt?: string;
 }
 
@@ -91,6 +93,7 @@ export class AdminAuthService {
     if (!admin) throw new ApiProblem('ADMIN_AUTH_REQUIRED');
     return {
       username: admin.username,
+      role: admin.role,
       ...(admin.lastLoginAt ? { lastLoginAt: toWibIso(admin.lastLoginAt) } : {}),
     };
   }

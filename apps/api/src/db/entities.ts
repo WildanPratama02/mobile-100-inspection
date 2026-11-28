@@ -21,6 +21,13 @@ export class PsiUserEntity {
   @Column('boolean')
   active!: boolean;
 
+  /** Set when deleted while in use (ADR-026 decision 5, doc 02 §5.2); `null` otherwise. */
+  @Column('timestamptz', { name: 'archived_at', nullable: true })
+  archivedAt!: Date | null;
+
+  @Column('text', { name: 'archived_by', nullable: true })
+  archivedBy!: string | null;
+
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz', select: false })
   updatedAt?: Date;
 }
@@ -35,6 +42,13 @@ export class FactoryEntity {
 
   @Column('boolean')
   active!: boolean;
+
+  /** Set when deleted while in use (ADR-026 decision 5, doc 02 §5.2); `null` otherwise. */
+  @Column('timestamptz', { name: 'archived_at', nullable: true })
+  archivedAt!: Date | null;
+
+  @Column('text', { name: 'archived_by', nullable: true })
+  archivedBy!: string | null;
 
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz', select: false })
   updatedAt?: Date;
@@ -53,6 +67,13 @@ export class CellEntity {
 
   @Column('boolean')
   active!: boolean;
+
+  /** Set when deleted while in use (ADR-026 decision 5, doc 02 §5.2); `null` otherwise. */
+  @Column('timestamptz', { name: 'archived_at', nullable: true })
+  archivedAt!: Date | null;
+
+  @Column('text', { name: 'archived_by', nullable: true })
+  archivedBy!: string | null;
 
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz', select: false })
   updatedAt?: Date;
@@ -88,6 +109,13 @@ export class PoEntity {
   @Column('boolean')
   active!: boolean;
 
+  /** Set when deleted while in use (ADR-026 decision 5, doc 02 §5.2); `null` otherwise. */
+  @Column('timestamptz', { name: 'archived_at', nullable: true })
+  archivedAt!: Date | null;
+
+  @Column('text', { name: 'archived_by', nullable: true })
+  archivedBy!: string | null;
+
   /** `import:<file>` or `admin`. */
   @Column('text')
   source!: string;
@@ -104,8 +132,13 @@ export class DefectEntity {
   @Column('text')
   name!: string;
 
-  @Column('text', { name: 'severity' })
-  classification!: Classification;
+  /** `null`: no category (ADR-026). */
+  @Column('text', { name: 'severity', nullable: true })
+  classification!: Classification | null;
+
+  /** The catalogue's threshold text (ADR-026). */
+  @Column('text', { nullable: true })
+  description!: string | null;
 
   @Column('text', { name: 'ctq_category', nullable: true })
   ctqCategory!: string | null;
@@ -115,6 +148,13 @@ export class DefectEntity {
 
   @Column('boolean')
   active!: boolean;
+
+  /** Set when deleted while in use (ADR-026 decision 5, doc 02 §5.2); `null` otherwise. */
+  @Column('timestamptz', { name: 'archived_at', nullable: true })
+  archivedAt!: Date | null;
+
+  @Column('text', { name: 'archived_by', nullable: true })
+  archivedBy!: string | null;
 
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz', select: false })
   updatedAt?: Date;
@@ -133,6 +173,16 @@ export class AreaEntity {
 
   @Column('boolean')
   active!: boolean;
+
+  /** Set when deleted while in use (ADR-026 decision 5, doc 02 §5.2); `null` otherwise. */
+  @Column('timestamptz', { name: 'archived_at', nullable: true })
+  archivedAt!: Date | null;
+
+  @Column('text', { name: 'archived_by', nullable: true })
+  archivedBy!: string | null;
+
+  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz', select: false })
+  updatedAt?: Date;
 }
 
 @Entity('sub_areas')
@@ -151,6 +201,16 @@ export class SubAreaEntity {
 
   @Column('boolean')
   active!: boolean;
+
+  /** Set when deleted while in use (ADR-026 decision 5, doc 02 §5.2); `null` otherwise. */
+  @Column('timestamptz', { name: 'archived_at', nullable: true })
+  archivedAt!: Date | null;
+
+  @Column('text', { name: 'archived_by', nullable: true })
+  archivedBy!: string | null;
+
+  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz', select: false })
+  updatedAt?: Date;
 }
 
 @Entity('families')
@@ -163,6 +223,16 @@ export class FamilyEntity {
 
   @Column('boolean')
   active!: boolean;
+
+  /** Set when deleted while in use (ADR-026 decision 5, doc 02 §5.2); `null` otherwise. */
+  @Column('timestamptz', { name: 'archived_at', nullable: true })
+  archivedAt!: Date | null;
+
+  @Column('text', { name: 'archived_by', nullable: true })
+  archivedBy!: string | null;
+
+  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz', select: false })
+  updatedAt?: Date;
 }
 
 @Entity('area_map')
@@ -185,6 +255,29 @@ export class AreaMapEntity {
   @Column('boolean')
   active!: boolean;
 
+  /** Set when deleted while in use (ADR-026 decision 5, doc 02 §5.2); `null` otherwise. */
+  @Column('timestamptz', { name: 'archived_at', nullable: true })
+  archivedAt!: Date | null;
+
+  @Column('text', { name: 'archived_by', nullable: true })
+  archivedBy!: string | null;
+
+  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz', select: false })
+  updatedAt?: Date;
+}
+
+/** `legacy_defect_map` (doc 02 §3.6, ADR-026): an old defect D### reported as one FTW defect. */
+@Entity('legacy_defect_map')
+export class LegacyMapEntity {
+  @PrimaryColumn('text', { name: 'legacy_defect_id' })
+  legacyDefectId!: DefectId;
+
+  @Column('text', { name: 'defect_id' })
+  defectId!: DefectId;
+
+  @Column('text', { name: 'updated_by' })
+  updatedBy!: string;
+
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz', select: false })
   updatedAt?: Date;
 }
@@ -199,4 +292,5 @@ export const ADMIN_ENTITIES = [
   SubAreaEntity,
   FamilyEntity,
   AreaMapEntity,
+  LegacyMapEntity,
 ];

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PSI Inspection Report API
-  version: 2.5.0
+  version: 2.6.0
   summary: Backend for the PSI Inspection Report PWA (PT Parkland World Indonesia, QIP Digital Team).
   description: |
     Contract between the tablet PWA and the NestJS API. Behaviour, rules and examples are in
@@ -304,7 +304,7 @@ paths:
           description: The signed-in admin.
           content:
             application/json:
-              schema: { type: object, properties: { username: { type: string }, lastLoginAt: { type: string, format: date-time } } }
+              schema: { type: object, required: [username, role], properties: { username: { type: string }, role: { $ref: '#/components/schemas/AdminRole' }, lastLoginAt: { type: string, format: date-time } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
   /admin/me/password:
     post:
@@ -333,6 +333,7 @@ paths:
       tags: [admin]
       operationId: adminListPsiUsers
       security: [{ adminCookie: [] }]
+      parameters: [{ in: query, name: archived, description: 'Include archived rows.', schema: { type: boolean, default: false } }]
       responses:
         '200': { description: All PSI users including inactive, by username then level., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/AdminPsiUser' } } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -365,6 +366,7 @@ paths:
       tags: [admin]
       operationId: adminListFactories
       security: [{ adminCookie: [] }]
+      parameters: [{ in: query, name: archived, description: 'Include archived rows.', schema: { type: boolean, default: false } }]
       responses:
         '200': { description: All factories including inactive, in the order they were added., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/AdminFactory' } } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -404,7 +406,7 @@ paths:
       tags: [admin]
       operationId: adminListCells
       security: [{ adminCookie: [] }]
-      parameters: [{ in: query, name: factoryId, schema: { type: integer } }]
+      parameters: [{ in: query, name: archived, description: 'Include archived rows.', schema: { type: boolean, default: false } }, { in: query, name: factoryId, schema: { type: integer } }]
       responses:
         '200': { description: All cells including inactive (only those of factoryId when given), in the order they were added., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/AdminCell' } } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -446,7 +448,7 @@ paths:
       operationId: adminSearchPos
       summary: The match and order of GET /pos (doc 04 section 3.3) over every PO, inactive included.
       security: [{ adminCookie: [] }]
-      parameters: [{ in: query, name: q, required: true, schema: { type: string, minLength: 3, maxLength: 40 } }]
+      parameters: [{ in: query, name: archived, description: 'Include archived rows.', schema: { type: boolean, default: false } }, { in: query, name: q, required: true, schema: { type: string, minLength: 3, maxLength: 40 } }]
       responses:
         '200': { description: Up to 50 POs., content: { application/json: { schema: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/AdminPo' } } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -466,14 +468,16 @@ paths:
     patch:
       tags: [admin]
       operationId: adminUpdatePo
-      summary: Edit one PO, or deactivate / reactivate it. The PO number cannot change; a changed value sets `source` to `admin`.
+      summary: Edit one PO, or deactivate / reactivate it. Only a Super Admin may change an unused PO number; a changed value sets `source` to `admin`.
       security: [{ adminCookie: [] }]
       parameters: [{ in: path, name: po, required: true, schema: { type: string } }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AdminPoInput' } } } }
       responses:
         '200': { description: Updated., content: { application/json: { schema: { $ref: '#/components/schemas/AdminPo' } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
   /admin/pos/import:
     post:
@@ -503,42 +507,72 @@ paths:
       tags: [admin]
       operationId: adminListDefects
       security: [{ adminCookie: [] }]
+      parameters: [{ in: query, name: archived, description: 'Include archived rows.', schema: { type: boolean, default: false } }]
       responses:
-        '200': { description: D001–D098 including inactive., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/AdminDefect' } } } } }
+        '200': { description: Defects including inactive; archived ones only with archived=true (ADR-026)., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/AdminDefect' } } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [admin]
+      operationId: adminCreateDefect
+      summary: Add an FTW defect (Super Admin, ADR-026).
+      security: [{ adminCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [id, name, description, classification, ctqCode], properties: { id: { type: string }, name: { type: string }, description: { type: [string, 'null'] }, classification: { $ref: '#/components/schemas/Classification' }, ctqCode: { type: string } } } } } }
+      responses:
+        '201': { description: Created., content: { application/json: { schema: { $ref: '#/components/schemas/AdminDefect' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
   /admin/defects/{id}:
     patch:
       tags: [admin]
       operationId: adminUpdateDefect
-      summary: Deactivate or reactivate a defect. Names are not editable in release 1 (doc 05 section 20.5).
+      summary: Deactivate or reactivate a defect; a Super Admin also edits every field and the code of an unused defect (ADR-026).
       security: [{ adminCookie: [] }]
       parameters: [{ in: path, name: id, required: true, schema: { $ref: '#/components/schemas/DefectId' } }]
-      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AdminActiveInput' } } } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AdminDefectInput' } } } }
       responses:
         '200': { description: Updated., content: { application/json: { schema: { $ref: '#/components/schemas/AdminDefect' } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InUse' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
   /admin/area-map:
     get:
       tags: [admin]
       operationId: adminGetAreaMap
       security: [{ adminCookie: [] }]
+      parameters: [{ in: query, name: archived, description: 'Include archived rows.', schema: { type: boolean, default: false } }]
       responses:
-        '200': { description: Areas, sub-areas, families and map rows, inactive included., content: { application/json: { schema: { $ref: '#/components/schemas/AdminAreaMap' } } } }
+        '200': { description: Areas, sub-areas, CTQ classifications (families) and map rows, inactive included; archived ones only with archived=true (ADR-026)., content: { application/json: { schema: { $ref: '#/components/schemas/AdminAreaMap' } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [admin]
+      operationId: adminCreateMapRow
+      summary: Add a map row (Super Admin, ADR-026).
+      security: [{ adminCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [id, areaId, subAreaId, familyId, defectId], properties: { id: { type: string }, areaId: { type: string }, subAreaId: { type: string }, familyId: { type: string }, defectId: { type: string } } } } } }
+      responses:
+        '201': { description: Created., content: { application/json: { schema: { $ref: '#/components/schemas/AdminMapRow' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
   /admin/area-map/{id}:
     patch:
       tags: [admin]
       operationId: adminUpdateMapRow
-      summary: Deactivate or reactivate one map row.
+      summary: Deactivate or reactivate one map row; a Super Admin also changes its area, sub-area, CTQ and defect (ADR-026).
       security: [{ adminCookie: [] }]
       parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
-      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AdminActiveInput' } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, minProperties: 1, properties: { id: { type: string, minLength: 1, maxLength: 40 }, areaId: { type: string }, subAreaId: { type: string }, familyId: { type: string }, defectId: { type: string }, active: { type: boolean } } } } } }
       responses:
         '200': { description: Updated., content: { application/json: { schema: { $ref: '#/components/schemas/AdminMapRow' } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
   /admin/area-map/import:
     post:
@@ -564,8 +598,213 @@ paths:
       responses:
         '200': { description: Import report., content: { application/json: { schema: { $ref: '#/components/schemas/ImportReport' } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '413': { $ref: '#/components/responses/TooLarge' }
         '422': { $ref: '#/components/responses/ImportInvalid' }
+  /admin/area-map/template:
+    get:
+      tags: [admin]
+      operationId: adminCatalogueTemplate
+      summary: The catalogue import template (doc 02 section 5.1a), `defect-mapping-template.xlsx`.
+      security: [{ adminCookie: [] }]
+      responses:
+        '200': { description: The workbook., content: { application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: {} } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /admin/areas:
+    get:
+      tags: [admin]
+      operationId: adminListAreas
+      security: [{ adminCookie: [] }]
+      parameters: [{ in: query, name: archived, description: 'Include archived rows.', schema: { type: boolean, default: false } }]
+      responses:
+        '200': { description: Master rows including inactive., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/AdminArea' } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    post:
+      tags: [admin]
+      operationId: adminCreateArea
+      summary: Add an area of the catalogue (Super Admin, ADR-026).
+      security: [{ adminCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [id, name, sort], properties: { id: { type: string, pattern: '^[0-9]{3,4}$' }, name: { type: string }, sort: { type: integer } } } } } }
+      responses:
+        '201': { description: Created., content: { application/json: { schema: { $ref: '#/components/schemas/AdminArea' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /admin/areas/{id}:
+    patch:
+      tags: [admin]
+      operationId: adminUpdateArea
+      summary: Edit an area; its code only while unused (Super Admin, ADR-026).
+      security: [{ adminCookie: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, minProperties: 1, properties: { id: { type: string }, name: { type: string }, sort: { type: integer }, active: { type: boolean } } } } } }
+      responses:
+        '200': { description: Updated., content: { application/json: { schema: { $ref: '#/components/schemas/AdminArea' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InUse' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /admin/sub-areas:
+    get:
+      tags: [admin]
+      operationId: adminListSubAreas
+      security: [{ adminCookie: [] }]
+      parameters: [{ in: query, name: archived, description: 'Include archived rows.', schema: { type: boolean, default: false } }]
+      responses:
+        '200': { description: Master rows including inactive., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/AdminSubArea' } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    post:
+      tags: [admin]
+      operationId: adminCreateSubArea
+      summary: Add a sub-area (Super Admin, ADR-026).
+      security: [{ adminCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [id, areaId, name, sort], properties: { id: { type: string }, areaId: { type: string }, name: { type: string }, sort: { type: integer } } } } } }
+      responses:
+        '201': { description: Created., content: { application/json: { schema: { $ref: '#/components/schemas/AdminSubArea' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /admin/sub-areas/{id}:
+    patch:
+      tags: [admin]
+      operationId: adminUpdateSubArea
+      summary: Edit a sub-area; its code only while unused (Super Admin, ADR-026).
+      security: [{ adminCookie: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, minProperties: 1, properties: { id: { type: string }, areaId: { type: string }, name: { type: string }, sort: { type: integer }, active: { type: boolean } } } } } }
+      responses:
+        '200': { description: Updated., content: { application/json: { schema: { $ref: '#/components/schemas/AdminSubArea' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InUse' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /admin/ctq:
+    get:
+      tags: [admin]
+      operationId: adminListCtq
+      security: [{ adminCookie: [] }]
+      parameters: [{ in: query, name: archived, description: 'Include archived rows.', schema: { type: boolean, default: false } }]
+      responses:
+        '200': { description: Master rows including inactive., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/AdminFamily' } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    post:
+      tags: [admin]
+      operationId: adminCreateCtq
+      summary: Add a CTQ classification (Super Admin, ADR-026).
+      security: [{ adminCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [id, name], properties: { id: { type: string, pattern: '^[0-9]{2}\.[0-9]{1,2}$' }, name: { type: string } } } } } }
+      responses:
+        '201': { description: Created., content: { application/json: { schema: { $ref: '#/components/schemas/AdminFamily' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /admin/ctq/{id}:
+    patch:
+      tags: [admin]
+      operationId: adminUpdateCtq
+      summary: Edit a CTQ classification; its code only while unused (Super Admin, ADR-026).
+      security: [{ adminCookie: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, minProperties: 1, properties: { id: { type: string }, name: { type: string }, active: { type: boolean } } } } } }
+      responses:
+        '200': { description: Updated., content: { application/json: { schema: { $ref: '#/components/schemas/AdminFamily' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InUse' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /admin/legacy-map:
+    get:
+      tags: [admin]
+      operationId: adminListLegacyMap
+      summary: The legacy map D### → FTW defect (doc 02 section 3.6).
+      security: [{ adminCookie: [] }]
+      responses:
+        '200': { description: The rows by legacy id., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/AdminLegacyRow' } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [admin]
+      operationId: adminCreateLegacyRow
+      summary: Map an old defect to an FTW defect (Super Admin, ADR-026).
+      security: [{ adminCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [legacyDefectId, defectId], properties: { legacyDefectId: { type: string, pattern: '^D[0-9]{3}$' }, defectId: { type: string } } } } } }
+      responses:
+        '201': { description: Created., content: { application/json: { schema: { $ref: '#/components/schemas/AdminLegacyRow' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /admin/legacy-map/{id}:
+    patch:
+      tags: [admin]
+      operationId: adminUpdateLegacyRow
+      summary: Edit a legacy mapping (Super Admin).
+      security: [{ adminCookie: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, minProperties: 1, properties: { legacyDefectId: { type: string, pattern: '^D[0-9]{3}$' }, defectId: { type: string } } } } } }
+      responses:
+        '200': { description: Updated., content: { application/json: { schema: { $ref: '#/components/schemas/AdminLegacyRow' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /admin/{entity}/{id}/usage:
+    get:
+      tags: [admin]
+      operationId: adminMasterUsage
+      summary: What a delete of this master row will do (Super Admin, ADR-026 decision 5).
+      security: [{ adminCookie: [] }]
+      parameters:
+        - { in: path, name: entity, required: true, schema: { $ref: '#/components/schemas/MasterEntity' } }
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: The usage., content: { application/json: { schema: { $ref: '#/components/schemas/MasterUsage' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/{entity}/{id}:
+    delete:
+      tags: [admin]
+      operationId: adminMasterDelete
+      summary: Layered delete (Super Admin, ADR-026 decision 5) — an unused row is removed, a used one archived.
+      description: Submissions are not master data; `/admin/submissions/{id}` answers 404 (AC-14.4).
+      security: [{ adminCookie: [] }]
+      parameters:
+        - { in: path, name: entity, required: true, schema: { $ref: '#/components/schemas/MasterEntity' } }
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Deleted or archived.
+          content:
+            application/json:
+              schema: { type: object, required: [action, usage], properties: { action: { enum: [deleted, archived] }, usage: { $ref: '#/components/schemas/MasterUsage' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InUse' }
+  /admin/{entity}/{id}/restore:
+    post:
+      tags: [admin]
+      operationId: adminMasterRestore
+      summary: Restore an archived master row; it comes back inactive (Super Admin, ADR-026 decision 5).
+      security: [{ adminCookie: [] }]
+      parameters:
+        - { in: path, name: entity, required: true, schema: { $ref: '#/components/schemas/MasterEntity' } }
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Restored., content: { application/json: { schema: { type: object, required: [restored], properties: { restored: { const: true } } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /admin/submissions:
     get:
       tags: [admin]
@@ -753,9 +992,11 @@ paths:
               properties:
                 username: { type: string, minLength: 1, maxLength: 64, description: 'No spaces at either end.' }
                 password: { type: string, format: password, minLength: 10 }
+                role: { $ref: '#/components/schemas/AdminRole' }
       responses:
         '201': { description: Created., content: { application/json: { schema: { $ref: '#/components/schemas/AdminAccount' } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
   /admin/admins/{id}:
@@ -776,10 +1017,13 @@ paths:
               oneOf:
                 - { type: object, additionalProperties: false, required: [active], properties: { active: { type: boolean } } }
                 - { type: object, additionalProperties: false, required: [password], properties: { password: { type: string, format: password, minLength: 10 } } }
+                - { type: object, additionalProperties: false, required: [role], properties: { role: { $ref: '#/components/schemas/AdminRole' } } }
       responses:
         '200': { description: Updated., content: { application/json: { schema: { $ref: '#/components/schemas/AdminAccount' } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InUse' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
   /admin/audit-log:
     get:
@@ -835,6 +1079,16 @@ components:
     SubmissionPo: { in: query, name: po, description: 'Any part of the PO number, ignoring case.', schema: { type: string, maxLength: 100 } }
 
   responses:
+    Forbidden:
+      description: Code FORBIDDEN — the action needs the `super_admin` role (ADR-026).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    InUse:
+      description: Code IN_USE — the code of a row in use, or the last active Super Admin (ADR-026).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
     Unauthorized:
       description: Missing or invalid device key or token. Codes DEVICE_KEY_INVALID, TOKEN_INVALID, TOKEN_EXPIRED; on /admin, ADMIN_AUTH_REQUIRED (no valid session cookie, or no X-Requested-With on a state change) and ADMIN_LOGIN_FAILED.
       content:
@@ -854,7 +1108,7 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     Conflict:
-      description: Code SUBMISSION_UUID_REUSED (same UUID, different content); on /admin, CONFLICT (a duplicate natural key).
+      description: Code SUBMISSION_UUID_REUSED (same UUID, different content); on /admin, CONFLICT (a duplicate natural key) or IN_USE (a referenced code or archived row).
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -904,7 +1158,7 @@ components:
     DefectId:
       description: An FTW defect code of the adidas catalogue (`320.04`, `1400`), or D001–D098 of the archived catalogue (ADR-026).
       type: string
-      pattern: '^(D0(0[1-9]|[1-8][0-9]|9[0-8])|[0-9]{3,4}(.[0-9]{2})?)$'
+      pattern: '^(D0(0[1-9]|[1-8][0-9]|9[0-8])|[0-9]{3,4}(\.[0-9]{2})?)$'
     AreaId:
       description: An area code (`100` … `1400`), or A01–A12 of the archived catalogue (ADR-026).
       type: string
@@ -935,6 +1189,8 @@ components:
             - SUBMIT_DISABLED
             - DB_UNAVAILABLE
             - PHOTO_STORE_UNAVAILABLE
+            - FORBIDDEN
+            - IN_USE
             - ADMIN_AUTH_REQUIRED
             - ADMIN_LOGIN_FAILED
             - ADMIN_LOCKED
@@ -1250,6 +1506,7 @@ components:
       additionalProperties: false
       minProperties: 1
       properties:
+        po: { type: string, minLength: 1, maxLength: 40 }
         article: { type: string, maxLength: 200 }
         model: { type: string, maxLength: 200 }
         destination: { type: string, maxLength: 200 }
@@ -1573,12 +1830,57 @@ components:
         by: { type: string, description: 'The PSI username for revision 0, else the admin username.' }
         reason: { type: [string, 'null'], description: 'null for revision 0.' }
         changes: { description: 'Changed fields with old and new values, findings and photos changed; null for revision 0.' }
+    AdminRole:
+      description: ADR-026 decision 6.
+      type: string
+      enum: [admin, super_admin]
+    MasterEntity:
+      type: string
+      enum: [psi-users, factories, cells, pos, areas, sub-areas, ctq, defects, area-map, legacy-map]
+    MasterUsage:
+      type: object
+      required: [submissions, revisions, masterRows, inUse, action]
+      properties:
+        submissions: { type: integer }
+        revisions: { type: integer }
+        masterRows: { type: integer }
+        inUse: { type: boolean }
+        action: { enum: [delete, archive] }
+    AdminArea:
+      type: object
+      required: [id, name, sort, active]
+      properties: { id: { type: string }, name: { type: string }, sort: { type: integer }, active: { type: boolean }, archivedAt: { type: [string, 'null'] }, archivedBy: { type: [string, 'null'] } }
+    AdminSubArea:
+      type: object
+      required: [id, areaId, name, sort, active]
+      properties: { id: { type: string }, areaId: { type: string }, name: { type: string }, sort: { type: integer }, active: { type: boolean }, archivedAt: { type: [string, 'null'] }, archivedBy: { type: [string, 'null'] } }
+    AdminFamily:
+      type: object
+      required: [id, name, active]
+      properties: { id: { type: string }, name: { type: string }, active: { type: boolean }, archivedAt: { type: [string, 'null'] }, archivedBy: { type: [string, 'null'] } }
+    AdminLegacyRow:
+      type: object
+      required: [legacyDefectId, defectId, updatedBy]
+      properties: { legacyDefectId: { type: string }, defectId: { type: string }, updatedBy: { type: string } }
+    AdminDefectInput:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: An admin sends `active` only; a Super Admin any field (ADR-026).
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        classification: { $ref: '#/components/schemas/Classification' }
+        ctqCode: { type: string }
+        active: { type: boolean }
     AdminAccount:
       type: object
-      required: [id, username, active, createdAt, lastLoginAt, lockedUntil]
+      required: [id, username, role, active, createdAt, lastLoginAt, lockedUntil]
       properties:
         id: { type: integer }
         username: { type: string }
+        role: { $ref: '#/components/schemas/AdminRole' }
         active: { type: boolean }
         createdAt: { type: string, format: date-time }
         lastLoginAt: { type: [string, 'null'], format: date-time }

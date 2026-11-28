@@ -139,7 +139,7 @@ const TABLES: Readonly<Record<MasterEntity, Table>> = {
     key: 'id',
     archivable: true,
     usage: `SELECT ${byFindings('f.family_id = $1')},
-      (SELECT count(*) FROM area_map WHERE family_id = $1)::integer AS master_rows
+      ((SELECT count(*) FROM area_map WHERE family_id = $1) + (SELECT count(*) FROM defects WHERE ctq_code = $1))::integer AS master_rows
       FROM families WHERE id = $1`,
   },
   defects: {
@@ -169,17 +169,28 @@ const TABLES: Readonly<Record<MasterEntity, Table>> = {
 };
 
 export class PgMasterUsageRepository implements MasterUsageRepository {
-  constructor(private readonly db: Database) {}
+  /**
+   * `db` serves calls without a `Queryable`; a caller that always passes its own transaction (the admin service,
+   * inside a TypeORM transaction) constructs it without one.
+   */
+  constructor(private readonly db: Database | null = null) {}
+
+  private queryable(q?: Queryable): Queryable {
+    if (q) return q;
+    if (!this.db) throw new Error('PgMasterUsageRepository needs a Queryable or a Database');
+    return this.db;
+  }
 
   async usage(
     entity: MasterEntity,
     id: string | number,
-    q: Queryable = this.db,
+    q?: Queryable,
   ): Promise<MasterUsage | null> {
-    const { rows } = await q.query<{ submissions: number; revisions: number; master_rows: number }>(
-      TABLES[entity].usage,
-      [id],
-    );
+    const { rows } = await this.queryable(q).query<{
+      submissions: number;
+      revisions: number;
+      master_rows: number;
+    }>(TABLES[entity].usage, [id]);
     const row = rows[0];
     if (!row) return null;
     const inUse = row.submissions + row.revisions + row.master_rows > 0;
@@ -221,18 +232,16 @@ export class PgMasterUsageRepository implements MasterUsageRepository {
       );
       return { action: 'archived', usage, before };
     };
-    return q ? run(q) : this.db.transaction(run);
+    if (q) return run(q);
+    if (!this.db) throw new Error('PgMasterUsageRepository needs a Queryable or a Database');
+    return this.db.transaction(run);
   }
 
-  async restore(
-    entity: MasterEntity,
-    id: string | number,
-    q: Queryable = this.db,
-  ): Promise<boolean> {
+  async restore(entity: MasterEntity, id: string | number, q?: Queryable): Promise<boolean> {
     const { table, key, archivable } = TABLES[entity];
     if (!archivable) return false;
-    const { rowCount } = await q.query(
-      `UPDATE ${table} SET archived_at = NULL, archived_by = NULL, updated_at = now()
+    const { rowCount } = await this.queryable(q).query(
+      `UPDATE ${table} SET active = false, archived_at = NULL, archived_by = NULL, updated_at = now()
         WHERE ${key} = $1 AND archived_at IS NOT NULL`,
       [id],
     );

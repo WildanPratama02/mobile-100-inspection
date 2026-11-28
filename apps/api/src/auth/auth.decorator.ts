@@ -34,6 +34,22 @@ export function isAdminLevel(level: AuthLevel): level is 'admin-login' | 'admin'
 export interface AdminPrincipal {
   id: number;
   username: string;
+  /** ADR-026 decision 6. */
+  role: 'admin' | 'super_admin';
+}
+
+const SUPER_ADMIN = 'm100:super-admin';
+
+/** An admin route that only a `super_admin` may call (ADR-026); `AdminGuard` answers `403 FORBIDDEN`. */
+export const SuperAdmin = () => SetMetadata(SUPER_ADMIN, true);
+
+export function needsSuperAdmin(reflector: Reflector, context: ExecutionContext): boolean {
+  return (
+    reflector.getAllAndOverride<boolean | undefined>(SUPER_ADMIN, [
+      context.getHandler(),
+      context.getClass(),
+    ]) === true
+  );
 }
 
 /** A request after the guards: `device` set by `DeviceKeyGuard`, `tablet` by `TokenGuard`, `admin` by `AdminGuard`. */

@@ -34,16 +34,61 @@ afterAll(async () => {
 describe('TypeOrmMasterAdminRepository (doc 02 §5.2, doc 03 §5.1)', () => {
   it('lists every row, active or not, in a fixed order', async () => {
     expect(await repo.psiUsers()).toEqual([
-      { id: 3, username: 'AZIZAH', level: 'PSI lv.1', active: true },
-      { id: 2, username: 'AZIZAH', level: 'PSI lv.2', active: false },
-      { id: 1, username: 'ZAINAB', level: 'PSI lv.1', active: true },
+      {
+        id: 3,
+        username: 'AZIZAH',
+        level: 'PSI lv.1',
+        active: true,
+        archivedAt: null,
+        archivedBy: null,
+      },
+      {
+        id: 2,
+        username: 'AZIZAH',
+        level: 'PSI lv.2',
+        active: false,
+        archivedAt: null,
+        archivedBy: null,
+      },
+      {
+        id: 1,
+        username: 'ZAINAB',
+        level: 'PSI lv.1',
+        active: true,
+        archivedAt: null,
+        archivedBy: null,
+      },
     ]);
     expect(await repo.cells()).toEqual([
-      { id: 1, factoryId: 2, code: 'F2-01', active: true, factory: 'F 2' },
-      { id: 2, factoryId: 1, code: 'F1-01', active: true, factory: 'F 1' },
+      {
+        id: 1,
+        factoryId: 2,
+        code: 'F2-01',
+        active: true,
+        factory: 'F 2',
+        archivedAt: null,
+        archivedBy: null,
+      },
+      {
+        id: 2,
+        factoryId: 1,
+        code: 'F1-01',
+        active: true,
+        factory: 'F 1',
+        archivedAt: null,
+        archivedBy: null,
+      },
     ]);
     expect(await repo.cells(1)).toEqual([
-      { id: 2, factoryId: 1, code: 'F1-01', active: true, factory: 'F 1' },
+      {
+        id: 2,
+        factoryId: 1,
+        code: 'F1-01',
+        active: true,
+        factory: 'F 1',
+        archivedAt: null,
+        archivedBy: null,
+      },
     ]);
   });
 
@@ -60,6 +105,8 @@ describe('TypeOrmMasterAdminRepository (doc 02 §5.2, doc 03 §5.1)', () => {
       finished: null,
       active: true,
       source: 'import:fixture.xlsx',
+      archivedAt: null,
+      archivedBy: null,
     });
   });
 
@@ -79,6 +126,8 @@ describe('TypeOrmMasterAdminRepository (doc 02 §5.2, doc 03 §5.1)', () => {
     });
     expect(user).toEqual({
       id: expect.any(Number) as number,
+      archivedAt: null,
+      archivedBy: null,
       username: 'BUDI S',
       level: 'PSI lv.2',
       active: true,

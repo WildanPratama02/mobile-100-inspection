@@ -17,6 +17,9 @@ export interface PoRecord extends PoInput {
   active: boolean;
   /** `import:<file>` or `admin`. */
   source: string;
+  /** ADR-026: set when deleted while in use; only `searchAll` reads them, `findByPo` leaves them out. */
+  archivedAt?: Date | null;
+  archivedBy?: string | null;
 }
 
 export interface PoRepository {
@@ -29,7 +32,12 @@ export interface PoRepository {
    */
   search(text: string, limit: number, q?: Queryable): Promise<Po[]>;
   /** The same match and order over every PO, active or not, with its bookkeeping columns (admin search, doc 05 §20.5). */
-  searchAll(text: string, limit: number, q?: Queryable): Promise<PoRecord[]>;
+  searchAll(
+    text: string,
+    limit: number,
+    q?: Queryable,
+    includeArchived?: boolean,
+  ): Promise<PoRecord[]>;
   /**
    * Upserts by `po`; `source` is `import:<file>` or `admin` and is recorded only on rows that are new or changed.
    * `active` of an existing row is left as it is.
@@ -56,8 +64,13 @@ export class PgPoRepository implements PoRepository {
     return this.match<Po>(text, limit, false, q);
   }
 
-  searchAll(text: string, limit: number, q: Queryable = this.db): Promise<PoRecord[]> {
-    return this.match<PoRecord>(text, limit, true, q);
+  searchAll(
+    text: string,
+    limit: number,
+    q: Queryable = this.db,
+    includeArchived = true,
+  ): Promise<PoRecord[]> {
+    return this.match<PoRecord>(text, limit, true, q, includeArchived);
   }
 
   private async match<R extends Po>(
@@ -65,6 +78,7 @@ export class PgPoRepository implements PoRepository {
     limit: number,
     all: boolean,
     q: Queryable,
+    includeArchived = false,
   ): Promise<R[]> {
     // `%`, `_` and `\` are literal; the text is lowered and its U+00A0 replaced in SQL, the same way as the
     // indexed expression of `pos_search_trgm_idx`, which the first condition repeats exactly to hit the index.
@@ -73,9 +87,10 @@ export class PgPoRepository implements PoRepository {
     const { rows } = await q.query<R>(
       `SELECT po, article, model, destination, order_qty AS "orderQty",
               to_char(podd, 'YYYY-MM-DD') AS podd, to_char(crd, 'YYYY-MM-DD') AS crd
-              ${all ? ', finished, active, source' : ''}
+              ${all ? ', finished, active, source, archived_at AS "archivedAt", archived_by AS "archivedBy"' : ''}
          FROM pos
         WHERE ($4::boolean OR active)
+          AND ($5::boolean OR archived_at IS NULL)
           AND lower(replace(po || ' ' || article || ' ' || model, U&'\\00A0', ' '))
               LIKE lower(replace($1, U&'\\00A0', ' '))
           AND (lower(po) LIKE lower(replace($1, U&'\\00A0', ' '))
@@ -88,7 +103,7 @@ export class PgPoRepository implements PoRepository {
                  END,
                  podd DESC NULLS LAST, po
         LIMIT $3`,
-      [`%${literal}%`, `%${literal}`, limit, all],
+      [`%${literal}%`, `%${literal}`, limit, all, includeArchived],
     );
     return rows;
   }

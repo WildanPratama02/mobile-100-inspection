@@ -106,6 +106,7 @@ beforeAll(async () => {
     username: 'qip.digital',
     password: PASSWORD,
     actor: 'script:admin:create',
+    role: 'super_admin',
   });
   photoDir = mkdtempSync(join(tmpdir(), 'm100-master-imports-'));
   const moduleRef = await Test.createTestingModule({

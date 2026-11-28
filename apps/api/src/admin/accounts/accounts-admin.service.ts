@@ -26,6 +26,7 @@ import {
   deactivateAdmin,
   reactivateAdmin,
   resetAdminPassword,
+  setAdminRole,
 } from '../admin-accounts';
 import { AdminDb } from '../admin-db';
 import {
@@ -55,9 +56,14 @@ const password = z.string().max(MAX_PASSWORD_LENGTH * 4);
 
 // Unknown fields are refused (doc 03 §6). A change is either a new password or a new state, never both at once,
 // so each answer stands for one audited change.
+const role = z.enum(['admin', 'super_admin']);
 const schemas = {
-  create: z.strictObject({ username, password }),
-  patch: z.union([z.strictObject({ active: z.boolean() }), z.strictObject({ password })]),
+  create: z.strictObject({ username, password, role: role.optional() }),
+  patch: z.union([
+    z.strictObject({ active: z.boolean() }),
+    z.strictObject({ password }),
+    z.strictObject({ role }),
+  ]),
   auditQuery: z
     .object({
       from: optionalQuery(isoDate),
@@ -71,6 +77,8 @@ const schemas = {
 export interface AdminAccount {
   id: number;
   username: string;
+  /** ADR-026 decision 6. */
+  role: 'admin' | 'super_admin';
   active: boolean;
   createdAt: string;
   lastLoginAt: string | null;
@@ -112,6 +120,10 @@ export class AccountsAdminService {
 
   async create(principal: AdminPrincipal, body: unknown): Promise<AdminAccount> {
     const input = parse(schemas.create, body);
+    // Only a Super Admin makes another Super Admin (ADR-026 decision 6).
+    if (input.role === 'super_admin' && principal.role !== 'super_admin') {
+      throw new ApiProblem('FORBIDDEN');
+    }
     checkPassword(input.password);
     return accountOf(
       await this.change(() =>
@@ -124,6 +136,19 @@ export class AccountsAdminService {
     const id = intKey(key);
     const input = parse(schemas.patch, body);
     const actor = actorOf(principal);
+    if ('role' in input) {
+      if (principal.role !== 'super_admin') throw new ApiProblem('FORBIDDEN');
+      return accountOf(
+        await this.change(() =>
+          setAdminRole(this.database, this.repos, {
+            id,
+            role: input.role,
+            actor,
+            actorId: principal.id,
+          }),
+        ),
+      );
+    }
     if ('password' in input) {
       checkPassword(input.password);
       const admin = await this.db.run(() => this.repos.admins.findById(id));
@@ -184,6 +209,12 @@ export class AccountsAdminService {
           throw new ApiProblem('CONFLICT', { detail: 'Username ini sudah ada.' });
         case 'SELF':
           throw fieldProblem('active', 'SELF', 'Admin tidak dapat menonaktifkan akunnya sendiri.');
+        case 'LAST_SUPER_ADMIN':
+          throw new ApiProblem('IN_USE', {
+            detail: 'Harus ada minimal satu Super Admin aktif.',
+          });
+        case 'OWN_ROLE':
+          throw fieldProblem('role', 'SELF', 'Admin tidak dapat mengubah perannya sendiri.');
         case 'LAST_ACTIVE_ADMIN':
           throw fieldProblem(
             'active',
@@ -202,6 +233,7 @@ function accountOf(admin: Admin): AdminAccount {
   return {
     id: admin.id,
     username: admin.username,
+    role: admin.role,
     active: admin.active,
     createdAt: toWibIso(admin.createdAt),
     lastLoginAt: admin.lastLoginAt ? toWibIso(admin.lastLoginAt) : null,
