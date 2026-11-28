@@ -28,7 +28,8 @@
     "sweep-photos": "pnpm --filter api sweep-photos",
     "backup": "pnpm --filter api backup",
     "backup:restore": "pnpm --filter api backup:restore",
-    "release": "pnpm --filter deploy release"
+    "release": "pnpm --filter deploy release",
+    "catalogue:workbook": "node scripts/build-catalogue-workbook.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -40,6 +41,7 @@
     "globals": "17.13.0",
     "prettier": "3.9.10",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.71.2"
+    "typescript-eslint": "8.71.2",
+    "write-excel-file": "4.1.1"
   }
 }

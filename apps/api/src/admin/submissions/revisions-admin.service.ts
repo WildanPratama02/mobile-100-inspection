@@ -64,7 +64,7 @@ const moment = z.iso.datetime({ offset: true });
 const defectId = z
   .string()
   .regex(/^D\d{3}$/)
-  .transform((id) => id as DefectId);
+  .transform((id) => id);
 const count = z.int().min(0);
 
 /** `RevisionRequest` of `04-openapi.yaml`; unknown fields are refused. */
@@ -224,7 +224,7 @@ export class RevisionsAdminService {
       ...checkRevision(resolved, original, base.version, {
         userLevel,
         orderQty,
-        defects: { defect: (d) => defects.get(d as DefectId) },
+        defects: { defect: (d) => defects.get(d) },
         now,
       }),
     );

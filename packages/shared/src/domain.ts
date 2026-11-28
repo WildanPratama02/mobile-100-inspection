@@ -61,13 +61,16 @@ export interface PoPartial {
   qty: number;
 }
 
-/** A01–A12. */
-export type AreaId = `A${string}`;
+/** An area code: A01–A12 of the archived catalogue, or 100 … 1400 of the adidas catalogue (ADR-026). */
+export type AreaId = string;
 
-/** D001–D098 (ADR-009). The only key for a defect: names are not unique. */
-export type DefectId = `D${string}`;
+/**
+ * The only key for a defect: names are not unique. An FTW code (`320.04`, `1400`) of the adidas catalogue, or
+ * D001–D098 of the archived one (ADR-009, ADR-026).
+ */
+export type DefectId = string;
 
-/** Severity from DEFECT_LIST.CLASSIFICATION (doc 02 §3.4). */
+/** Defect category (doc 02 §3.4): MINOR, MAJOR, CRITICAL; an FTW defect may have none (`null`, ADR-026). */
 export type Classification = 'MINOR' | 'MAJOR' | 'CRITICAL';
 
 export interface SubArea {

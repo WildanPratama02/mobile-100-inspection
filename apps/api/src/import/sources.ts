@@ -287,3 +287,61 @@ export function toTable(
 export function isBlank(value: CellValue): boolean {
   return value === null || (typeof value === 'string' && value.trim() === '');
 }
+
+/** The sheets of a catalogue workbook (ADR-026, doc 02 §5.1a); see `parse-catalogue.ts` for the columns. */
+export interface CatalogueSheets {
+  defects: Table;
+  legacy: Table | null;
+}
+
+/**
+ * Reads a catalogue file, or `null` when it is not one (the old mapping workbook, say). A workbook is a catalogue when
+ * it has a sheet `Defects` (ignoring case); its sheet `Legacy Map` is optional. A CSV is a catalogue when its header
+ * has `Code Area`; a CSV holds the `Defects` sheet only.
+ */
+export async function catalogueFromBuffer(
+  buffer: Buffer,
+  file: string,
+  columns: readonly string[],
+  legacyColumns: readonly string[],
+): Promise<CatalogueSheets | null> {
+  if (!buffer.subarray(0, XLSX_MAGIC.length).equals(XLSX_MAGIC)) {
+    const rows = csvRowsOf(buffer, file);
+    const header = (rows[0] ?? []).map((v) =>
+      typeof v === 'string' ? v.trim().toUpperCase() : '',
+    );
+    if (!header.includes('CODE AREA')) return null;
+    return { defects: toTable('Defects', file, rows, columns), legacy: null };
+  }
+  let sheets: { sheet: string; data: unknown[][] }[];
+  try {
+    sheets = await readXlsxFile(buffer, { trim: false });
+  } catch (error) {
+    throw new SourceError(`Cannot read ${basename(file)}: ${(error as Error).message}`);
+  }
+  const byName = (name: string) => sheets.find((s) => s.sheet.toLowerCase() === name.toLowerCase());
+  const defects = byName('Defects');
+  if (!defects) return null;
+  const legacy = byName('Legacy Map');
+  return {
+    defects: toTable('Defects', file, defects.data as CellValue[][], columns),
+    legacy: legacy
+      ? toTable('Legacy Map', file, legacy.data as CellValue[][], legacyColumns)
+      : null,
+  };
+}
+
+/** `catalogueFromBuffer` for a file on disk (the CLI); a file that is no catalogue is a `SourceError`. */
+export async function readCatalogue(
+  file: string,
+  columns: readonly string[],
+  legacyColumns: readonly string[],
+): Promise<CatalogueSheets> {
+  const sheets = await catalogueFromBuffer(readFile(file), file, columns, legacyColumns);
+  if (!sheets) {
+    throw new SourceError(
+      `${basename(file)} is not a catalogue file: expected a sheet Defects with the column Code Area`,
+    );
+  }
+  return sheets;
+}

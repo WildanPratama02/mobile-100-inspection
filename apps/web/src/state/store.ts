@@ -192,7 +192,7 @@ export function submitBlock(
     level,
     top: allDefects(findings(state), mapping),
     photoRule: 'ALL',
-    photographed: new Set(Object.keys(session?.photos ?? {}) as DefectId[]),
+    photographed: new Set(Object.keys(session?.photos ?? {})),
   });
 }
 

@@ -381,3 +381,102 @@ describe('POST /admin/area-map/import (doc 02 §5.1, doc 04 §10 A10)', () => {
     );
   });
 });
+
+describe('POST /admin/area-map/import with the CTQ catalogue (ADR-026, doc 02 §5.1a)', () => {
+  const catalogue = () =>
+    readFileSync(
+      join(
+        __dirname,
+        '..',
+        '..',
+        '..',
+        '..',
+        '..',
+        'reference',
+        'mapping',
+        'defect-mapping-ctq.xlsx',
+      ),
+    );
+
+  it('refuses archiveMissing for the old mapping workbook', async () => {
+    expectProblem(
+      await upload(
+        '/admin/area-map/import?archiveMissing=true',
+        readFileSync(findReferenceMapping()),
+        'Footwear_Defect_Mapping_Database_v2.xlsx',
+      ),
+      422,
+      'VALIDATION_FAILED',
+    );
+  });
+
+  it('lists the errors of an invalid catalogue in a dry run and applies nothing', async () => {
+    const version = await masterVersion();
+    const header = [
+      'Code Area',
+      'Area',
+      'Code Sub-Area',
+      'Sub-Area',
+      'CTQ Defect Code',
+      'CTQ Defect Classification',
+      'FTW Defect Code',
+      'FTW Defect Classification',
+      'Description',
+      'Defect Category',
+    ];
+    const bad = csv([
+      header,
+      ['100', 'PACKING', null, null, '52.1', 'Outer carton', '200.01', 'X', null, 'LOW'],
+    ]);
+    const dry = await upload('/admin/area-map/import', bad, 'catalogue.csv');
+    expectMatchesSpec(dry, 'post', '/admin/area-map/import');
+    expect(report(dry).errors.map((e) => [e.sheet, e.row, e.code])).toEqual([
+      ['Defects', 2, 'CATALOGUE_INVALID'],
+    ]);
+    expectProblem(
+      await upload('/admin/area-map/import?dryRun=false', bad, 'catalogue.csv'),
+      422,
+      'IMPORT_INVALID',
+    );
+    expect(await masterVersion()).toBe(version);
+  });
+
+  it('imports the catalogue, then archives the old one with archiveMissing', async () => {
+    const version = await masterVersion();
+    const dry = await upload(
+      '/admin/area-map/import?archiveMissing=true',
+      catalogue(),
+      'defect-mapping-ctq.xlsx',
+    );
+    expectMatchesSpec(dry, 'post', '/admin/area-map/import');
+    expect(dry.body).toMatchObject({ dryRun: true, read: 109, errors: [] });
+    expect(report(dry).archived?.defects).toHaveLength(98);
+    expect(await masterVersion()).toBe(version);
+
+    const applied = await upload(
+      '/admin/area-map/import?dryRun=false',
+      catalogue(),
+      'defect-mapping-ctq.xlsx',
+    );
+    expectMatchesSpec(applied, 'post', '/admin/area-map/import');
+    expect(report(applied).tables?.defects).toEqual({ inserted: 109, updated: 0, unchanged: 0 });
+    expect(report(applied).archived?.defects).toEqual([]);
+    expect(await masterVersion()).toBe(version + 1);
+
+    const archived = await upload(
+      '/admin/area-map/import?dryRun=false&archiveMissing=true',
+      catalogue(),
+      'defect-mapping-ctq.xlsx',
+    );
+    expect(report(archived)).toMatchObject({ inserted: 0, updated: 0 });
+    expect(report(archived).archived?.area_map).toHaveLength(
+      await count(`SELECT count(*) FROM area_map WHERE id !~ '^M-'`),
+    );
+    expect(await count(`SELECT count(*) FROM defects WHERE active`)).toBe(109);
+    expect(
+      await count(
+        `SELECT count(*) FROM audit_log WHERE entity = 'catalogue' AND actor = 'admin:qip.digital'`,
+      ),
+    ).toBe(2);
+  });
+});

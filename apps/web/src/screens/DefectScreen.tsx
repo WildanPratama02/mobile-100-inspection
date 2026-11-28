@@ -15,7 +15,6 @@ import {
   emptySession,
   findingsOf,
   formatCount,
-  type AreaId,
   type AreaMapEntry,
   type Classification,
   type InspectionType,
@@ -251,7 +250,7 @@ export function DefectScreen({ po }: DefectScreenProps) {
   for (const a of SHOE_AREAS) {
     areas[a.id] = {
       selected: !!active && a.id === path.areaId,
-      count: counts[a.id as AreaId],
+      count: counts[a.id],
     };
   }
 
@@ -289,7 +288,7 @@ export function DefectScreen({ po }: DefectScreenProps) {
             layout={layout}
             areas={areas}
             disabled={!active}
-            onSelect={(id) => go(selectArea(mapping, id as AreaId))}
+            onSelect={(id) => go(selectArea(mapping, id))}
           />
         </div>
         <CommandButton

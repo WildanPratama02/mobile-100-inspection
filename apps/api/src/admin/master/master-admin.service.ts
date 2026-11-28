@@ -201,12 +201,7 @@ export class MasterAdminService {
   }
 
   updateDefect(admin: AdminPrincipal, key: string, body: unknown): Promise<AdminDefect> {
-    return this.update(
-      admin,
-      'defects',
-      key as AdminDefect['id'],
-      parse(schemas.activePatch, body),
-    );
+    return this.update(admin, 'defects', key, parse(schemas.activePatch, body));
   }
 
   areaMap(): Promise<AdminAreaMap> {

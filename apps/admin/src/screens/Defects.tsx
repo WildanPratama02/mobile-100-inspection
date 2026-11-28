@@ -239,10 +239,10 @@ function MapTable({
 }) {
   const [areaId, setAreaId] = useState(map.areas[0]?.id ?? '');
   const [search, setSearch] = useState('');
-  const areaName = new Map(map.areas.map((a) => [a.id as string, a.name]));
+  const areaName = new Map(map.areas.map((a) => [a.id, a.name]));
   const subName = new Map(map.subAreas.map((s) => [s.id, s.name]));
   const familyName = new Map(map.families.map((f) => [f.id, f.name]));
-  const defectName = new Map(defects.map((d) => [d.id as string, d.name]));
+  const defectName = new Map(defects.map((d) => [d.id, d.name]));
 
   const q = search.trim().toLowerCase();
   const rows = map.rows.filter(

@@ -232,8 +232,8 @@ export function requestFromForm(
     if (!withFinding.has(defectId)) continue;
     photos.push(
       photo.kind === 'keep'
-        ? { defectId: defectId as DefectId, keep: true }
-        : { defectId: defectId as DefectId, part: `photo_${defectId}`, sha256: photo.sha256 },
+        ? { defectId: defectId, keep: true }
+        : { defectId: defectId, part: `photo_${defectId}`, sha256: photo.sha256 },
     );
   }
   return {
@@ -259,7 +259,7 @@ export function requestFromForm(
       areaId: f.areaId as `A${string}`,
       subAreaId: f.subAreaId,
       familyId: familyOf(f.subAreaId, f.defectId),
-      defectId: f.defectId as DefectId,
+      defectId: f.defectId,
       qty: whole(f.qty),
     })),
     photos,
@@ -352,7 +352,7 @@ export function photoRows(
       areaId: f.areaId as `A${string}`,
       subAreaId: f.subAreaId,
       familyId: '',
-      defectId: f.defectId as DefectId,
+      defectId: f.defectId,
       qty: whole(f.qty),
       // Existing defects keep their first tap; new ones rank after them.
       firstRecordedAt:

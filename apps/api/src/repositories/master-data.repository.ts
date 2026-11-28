@@ -41,7 +41,26 @@ export interface MapRowRef extends AreaMapRow {
   active: boolean;
 }
 
-export type DefectInput = Omit<MasterDefect, 'active'>;
+/** A defect as the imports write it: an FTW defect may have no category and has a description (ADR-026). */
+export interface DefectInput {
+  id: DefectId;
+  name: string;
+  classification: Classification | null;
+  ctqCategory: string | null;
+  ctqCode: string | null;
+  /** Absent for the old catalogue, written as NULL. */
+  description?: string | null;
+}
+
+/** A row of `legacy_defect_map` (doc 02 §3.6). */
+export interface LegacyMapInput {
+  legacyDefectId: DefectId;
+  defectId: DefectId;
+}
+
+/** The catalogue tables `archiveMissing` may archive (doc 02 §5.1a). */
+export const CATALOGUE_TABLES = ['areas', 'sub_areas', 'families', 'defects', 'area_map'] as const;
+export type CatalogueTable = (typeof CATALOGUE_TABLES)[number];
 export interface CellInput {
   code: string;
   factory: string;
@@ -119,6 +138,22 @@ export interface MasterDataRepository {
   upsertSubAreas(rows: readonly SubAreaInput[], q?: Queryable): Promise<UpsertCounts>;
   upsertFamilies(rows: readonly Family[], q?: Queryable): Promise<UpsertCounts>;
   upsertAreaMap(rows: readonly AreaMapInput[], q?: Queryable): Promise<UpsertCounts>;
+  /** Upserts by legacy id; `actor` goes to `updated_by` of new and changed rows. */
+  upsertLegacyMap(
+    rows: readonly LegacyMapInput[],
+    actor: string,
+    q?: Queryable,
+  ): Promise<UpsertCounts>;
+  /**
+   * Archives every row of `table` that is not archived and whose id is not in `keep` (doc 02 §5.1a,
+   * `--archive-missing`); returns the archived ids, sorted. Deletes nothing.
+   */
+  archiveMissing(
+    table: CatalogueTable,
+    keep: readonly string[],
+    actor: string,
+    q?: Queryable,
+  ): Promise<string[]>;
 
   /** Deactivates or reactivates one row; `false` when no row has that key. */
   setActive(
@@ -352,8 +387,9 @@ export class PgMasterDataRepository implements MasterDataRepository {
           { name: 'severity', type: 'text', value: (r) => r.classification },
           { name: 'ctq_category', type: 'text', value: (r) => r.ctqCategory },
           { name: 'ctq_code', type: 'text', value: (r) => r.ctqCode },
+          { name: 'description', type: 'text', value: (r) => r.description ?? null },
         ],
-        update: ['name', 'severity', 'ctq_category', 'ctq_code'],
+        update: ['name', 'severity', 'ctq_category', 'ctq_code', 'description'],
       },
       rows,
     );
@@ -427,6 +463,46 @@ export class PgMasterDataRepository implements MasterDataRepository {
       },
       rows,
     );
+  }
+
+  upsertLegacyMap(
+    rows: readonly LegacyMapInput[],
+    actor: string,
+    q: Queryable = this.db,
+  ): Promise<UpsertCounts> {
+    return upsert(
+      q,
+      {
+        table: 'legacy_defect_map',
+        key: ['legacy_defect_id'],
+        columns: [
+          { name: 'legacy_defect_id', type: 'text', value: (r) => r.legacyDefectId },
+          { name: 'defect_id', type: 'text', value: (r) => r.defectId },
+          { name: 'updated_by', type: 'text', value: () => actor },
+        ],
+        update: ['defect_id', 'updated_by'],
+        compare: ['defect_id'],
+      },
+      rows,
+    );
+  }
+
+  async archiveMissing(
+    table: CatalogueTable,
+    keep: readonly string[],
+    actor: string,
+    q: Queryable = this.db,
+  ): Promise<string[]> {
+    // The table name goes into the SQL text, so accept only the known ones.
+    if (!CATALOGUE_TABLES.includes(table)) throw new Error(`Not a catalogue table: ${table}`);
+    const { rows } = await q.query<{ id: string }>(
+      `UPDATE ${table}
+          SET active = false, archived_at = now(), archived_by = $2, updated_at = now()
+        WHERE archived_at IS NULL AND NOT (id = ANY ($1::text[]))
+        RETURNING id`,
+      [keep, actor],
+    );
+    return rows.map((r) => r.id).sort();
   }
 
   async setActive(

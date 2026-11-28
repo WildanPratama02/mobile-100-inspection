@@ -7,7 +7,6 @@ import { once } from 'node:events';
 import type { Readable } from 'node:stream';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
-  type AreaId,
   type Classification,
   type CountingRule,
   type DefectId,
@@ -338,7 +337,7 @@ function top5Of(
   const byDefect = new Map(findings.map((f) => [f.defectId, f]));
   const asFindings: Finding[] = findings.map((f) => ({
     inspectionType: f.inspectionType,
-    areaId: f.areaId as AreaId,
+    areaId: f.areaId,
     subAreaId: f.subAreaId,
     familyId: f.familyId,
     defectId: f.defectId,

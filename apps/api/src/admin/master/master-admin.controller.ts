@@ -148,9 +148,15 @@ export class MasterAdminController {
   async importAreaMap(
     @Req() req: AuthRequest,
     @Query('dryRun') dryRun: unknown,
+    @Query('archiveMissing') archiveMissing: unknown,
   ): Promise<ImportReport> {
     const upload = await readUpload(req);
-    return this.imports.importAreaMap(req.admin!, upload, dryRunOf(dryRun));
+    return this.imports.importAreaMap(
+      req.admin!,
+      upload,
+      dryRunOf(dryRun),
+      archiveMissingOf(archiveMissing),
+    );
   }
 
   @Patch('area-map/:id')
@@ -161,6 +167,18 @@ export class MasterAdminController {
   ): Promise<AdminMapRow> {
     return this.master.updateMapRow(req.admin!, id, body);
   }
+}
+
+/** `archiveMissing` defaults to `false` (ADR-026 decision 7): only an explicit `true` archives. */
+function archiveMissingOf(value: unknown): boolean {
+  if (value === undefined || value === 'false') return false;
+  if (value === 'true') return true;
+  throw new ApiProblem('VALIDATION_FAILED', {
+    detail: 'Data tidak lengkap: archiveMissing',
+    errors: [
+      { path: 'archiveMissing', code: 'INVALID', message: 'archiveMissing harus true atau false.' },
+    ],
+  });
 }
 
 /** `dryRun` defaults to `true` (`04-openapi.yaml`): only an explicit `false` applies an import. */

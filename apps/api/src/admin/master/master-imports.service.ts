@@ -9,9 +9,17 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { AdminPrincipal } from '../../auth/auth.decorator';
 import { Database, type Queryable } from '../../db/database';
 import { ApiProblem, type ProblemError } from '../../errors/problem';
+import { importCatalogue, loadStoredCatalogue } from '../../import/import-catalogue';
+import { CATALOGUE_COLUMNS, LEGACY_COLUMNS, parseCatalogue } from '../../import/parse-catalogue';
 import { type ImportProblem, parseMapping } from '../../import/parse-master';
 import { PO_IMPORT_COLUMNS, PO_IMPORT_SHEET, parsePoImport } from '../../import/parse-po-import';
-import { mappingFromBuffer, SourceError, tableFromUpload } from '../../import/sources';
+import {
+  type CatalogueSheets,
+  catalogueFromBuffer,
+  mappingFromBuffer,
+  SourceError,
+  tableFromUpload,
+} from '../../import/sources';
 import {
   AUDIT_LOG_REPOSITORY,
   type AuditLogRepository,
@@ -54,6 +62,8 @@ export interface ImportReport {
   warnings: string[];
   /** Counts per table, for the mapping workbook. */
   tables?: Record<string, UpsertCounts>;
+  /** Catalogue import with `archiveMissing` (ADR-026): ids archived, or to be archived in a dry run, per table. */
+  archived?: Record<string, string[]>;
 }
 
 /** Thrown inside the transaction to roll a dry run back; never leaves this module. */
@@ -118,12 +128,32 @@ export class MasterImportsService {
     };
   }
 
-  /** `POST /admin/area-map/import`: the same validation as doc 02 §5.1, against the stored defects. */
+  /**
+   * `POST /admin/area-map/import`: a catalogue file (sheet `Defects`, ADR-026, doc 02 §5.1a), or the old mapping
+   * workbook with the validation of doc 02 §5.1 against the stored defects. `archiveMissing` is for a catalogue only.
+   */
   async importAreaMap(
     admin: AdminPrincipal,
     upload: Upload,
     dryRun: boolean,
+    archiveMissing = false,
   ): Promise<ImportReport> {
+    const catalogue = await readFile(() =>
+      catalogueFromBuffer(upload.bytes, upload.name, CATALOGUE_COLUMNS, LEGACY_COLUMNS),
+    );
+    if (catalogue) return this.importCatalogue(admin, upload, catalogue, dryRun, archiveMissing);
+    if (archiveMissing) {
+      throw new ApiProblem('VALIDATION_FAILED', {
+        detail: 'Data tidak lengkap: archiveMissing',
+        errors: [
+          {
+            path: 'archiveMissing',
+            code: 'INVALID',
+            message: 'Arsipkan yang tidak ada di file hanya untuk file katalog (sheet Defects).',
+          },
+        ],
+      });
+    }
     const tables = await readFile(() => mappingFromBuffer(upload.bytes, upload.name));
     const stored = await this.db.run(async () => ({
       defects: await this.masterAdmin.defects(),
@@ -179,6 +209,68 @@ export class MasterImportsService {
       errors: [],
       warnings,
       tables: tableCounts,
+    };
+  }
+
+  /** The catalogue import (ADR-026 decision 7): checked against what is stored, then written in one transaction. */
+  private async importCatalogue(
+    admin: AdminPrincipal,
+    upload: Upload,
+    sheets: CatalogueSheets,
+    dryRun: boolean,
+    archiveMissing: boolean,
+  ): Promise<ImportReport> {
+    const stored = await this.db.run(() => loadStoredCatalogue(this.database));
+    const problems: ImportProblem[] = [];
+    const parsed = parseCatalogue(sheets, stored, (table, message, line) =>
+      problems.push({ sheet: table.sheet, ...(line === undefined ? {} : { line }), message }),
+    );
+    const errors = problems.map(({ sheet, line, message }) => ({
+      sheet,
+      ...(line === undefined ? {} : { row: line }),
+      code: 'CATALOGUE_INVALID',
+      message,
+    }));
+    const read = sheets.defects.rows.length;
+    if (errors.length > 0) {
+      if (!dryRun) throw importInvalid(errors);
+      return { dryRun, read, inserted: 0, updated: 0, skipped: 0, errors, warnings: [] };
+    }
+    let result;
+    try {
+      result = await this.db.run(() =>
+        importCatalogue(
+          this.database,
+          { masterData: this.masterData, settings: this.settings, auditLog: this.auditLog },
+          parsed,
+          { dryRun, archiveMissing, actor: `admin:${admin.username}`, file: upload.name },
+        ),
+      );
+    } catch (error) {
+      const { code, detail } = error as { code?: unknown; detail?: unknown };
+      if (code === '23505' || code === '23503' || code === '23514') {
+        throw importInvalid([
+          {
+            sheet: 'Defects',
+            code: 'CONSTRAINT',
+            message: typeof detail === 'string' ? detail : String((error as Error).message),
+          },
+        ]);
+      }
+      throw error;
+    }
+    const sum = (field: keyof UpsertCounts) =>
+      Object.values(result.tables).reduce((n, c) => n + c[field], 0);
+    return {
+      dryRun,
+      read,
+      inserted: sum('inserted'),
+      updated: sum('updated'),
+      skipped: sum('unchanged'),
+      errors: [],
+      warnings: [],
+      tables: result.tables,
+      archived: result.archived,
     };
   }
 
@@ -299,10 +391,8 @@ function mappingWarnings(
   const offered = new Set([
     ...mapping.areaMap
       .filter((m) => storedRows.get(m.mapId)?.active !== false)
-      .map((m) => m.defectId as string),
-    ...stored.map.rows
-      .filter((r) => r.active && !listed.has(r.id))
-      .map((r) => r.defectId as string),
+      .map((m) => m.defectId),
+    ...stored.map.rows.filter((r) => r.active && !listed.has(r.id)).map((r) => r.defectId),
   ]);
   const unmapped = stored.defects.filter((d) => d.active && !offered.has(d.id)).map((d) => d.id);
   if (unmapped.length > 0) {

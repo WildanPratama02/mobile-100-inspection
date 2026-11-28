@@ -633,7 +633,7 @@ function AllDefect({ po, session, mapping, photos, onTakePhoto, onViewPhoto }: A
   const rows = session ? allDefects(findings(session.state), mapping) : [];
   const attached = session?.photos ?? {};
   const missing = photos
-    ? missingPhotos(rows, new Set(Object.keys(attached) as DefectId[]), 'ALL').length
+    ? missingPhotos(rows, new Set(Object.keys(attached)), 'ALL').length
     : 0;
   return (
     <>

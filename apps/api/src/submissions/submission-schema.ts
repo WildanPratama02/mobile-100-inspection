@@ -2,7 +2,7 @@
  * The `submission` part of `POST /submissions` (doc 04 §4.1, `SubmissionRequest` in `04-openapi.yaml`). The
  * tablet sends what happened, not totals: an unknown field, `totals` included, is refused (doc 03 §6).
  */
-import type { AreaId, DefectId, SubmissionCounts } from '@m100/shared';
+import type { SubmissionCounts } from '@m100/shared';
 import { z } from 'zod';
 
 /** Findings per submission (doc 04 §7). */
@@ -13,11 +13,11 @@ const moment = z.iso.datetime({ offset: true });
 const defectId = z
   .string()
   .regex(/^D\d{3}$/)
-  .transform((id) => id as DefectId);
+  .transform((id) => id);
 const areaId = z
   .string()
   .regex(/^A\d{2}$/)
-  .transform((id) => id as AreaId);
+  .transform((id) => id);
 const count = z.int().min(0);
 
 const finding = z.strictObject({

@@ -14,7 +14,6 @@ import {
   loginFactories,
   loginUsers,
   type Classification,
-  type DefectId,
   type Family,
   type User,
 } from '@m100/shared';
@@ -313,7 +312,7 @@ export function parseMapping(
     );
   }
   const areas = [...areaRows].map(([id, row]) => ({
-    id: id as AreaInput['id'],
+    id: id,
     name: named(areaTable, row, 'AREA_NAME', id),
     sort: order(areaTable, row, id),
   }));
@@ -326,12 +325,12 @@ export function parseMapping(
       problem(subTable, `${id} belongs to unknown area "${areaId}"`, row.line);
     return {
       id,
-      areaId: areaId as SubAreaInput['areaId'],
+      areaId: areaId,
       name: named(subTable, row, 'SUB_AREA_NAME', id),
       sort: order(subTable, row, id),
     };
   });
-  const areaOfSub = new Map(subAreas.map((s) => [s.id, s.areaId as string]));
+  const areaOfSub = new Map(subAreas.map((s) => [s.id, s.areaId]));
 
   const familyTable = tables.Defect_Family;
   const familyRows = uniqueIds(familyTable, 'FAMILY_ID');
@@ -342,7 +341,7 @@ export function parseMapping(
 
   // Defect_Master gives each defect its family; its names must be DEFECT_LIST's names (doc 02 §5.1).
   const masterTable = tables.Defect_Master;
-  const defectById = new Map(defects.map((d) => [d.id as string, d]));
+  const defectById = new Map(defects.map((d) => [d.id, d]));
   const familyOf = new Map<string, string>();
   for (const [id, row] of uniqueIds(masterTable, 'DEFECT_ID')) {
     const defect = defectById.get(id);
@@ -387,14 +386,14 @@ export function parseMapping(
     combos.add(combo);
     areaMap.push({
       mapId,
-      areaId: areaId as AreaMapInput['areaId'],
+      areaId: areaId,
       subAreaId,
       familyId: familyId ?? '',
-      defectId: defectId as DefectId,
+      defectId: defectId,
     });
   }
 
-  const mapped = new Set(areaMap.map((m) => m.defectId as string));
+  const mapped = new Set(areaMap.map((m) => m.defectId));
   return {
     areas,
     subAreas,
@@ -405,7 +404,7 @@ export function parseMapping(
       subAreas: subAreas.length,
       families: families.length,
       mapRows: areaMap.length,
-      unmappedDefects: defects.map((d) => d.id as string).filter((id) => !mapped.has(id)),
+      unmappedDefects: defects.map((d) => d.id).filter((id) => !mapped.has(id)),
     },
   };
 }

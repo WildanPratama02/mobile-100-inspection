@@ -23,7 +23,7 @@ describe('takesPhotos (AC-10.6)', () => {
 describe('missingPhotos (BR-04)', () => {
   it('requires all seven defects for ALL and only the first five for TOP5 (ADR-022)', () => {
     const all = ['D001', 'D005', 'D035', 'D049', 'D071', 'D082', 'D020'].map((id, i) =>
-      ranked(id as DefectId, 7 - i),
+      ranked(id, 7 - i),
     );
     expect(missingPhotos(all, new Set(), 'ALL')).toEqual(all);
     expect(missingPhotos(all, new Set())).toEqual(all);

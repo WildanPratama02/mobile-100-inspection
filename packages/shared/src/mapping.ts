@@ -8,16 +8,7 @@
  * share a name.
  */
 import mappingJson from '../../../reference/mapping/mapping.json';
-import type {
-  Area,
-  AreaId,
-  AreaMapEntry,
-  Classification,
-  Defect,
-  DefectId,
-  Family,
-  SubArea,
-} from './domain';
+import type { Area, AreaMapEntry, Classification, Defect, Family, SubArea } from './domain';
 
 /** Shape of `reference/mapping/mapping.json`. */
 export interface RawMapping {
@@ -58,14 +49,14 @@ export function fromMappingJson(raw: RawMapping): MappingData {
     if (!classification) {
       throw new Error(`Mapping: defect ${id} has unknown classification code ${d.c}`);
     }
-    return { id: id as DefectId, name: d.n, classification, familyId: d.f };
+    return { id: id, name: d.n, classification, familyId: d.f };
   });
   const families = Object.entries(raw.families).map(([id, name]): Family => ({ id, name }));
 
   const map: AreaMapEntry[] = [];
   let subAreaOrder = 0;
   const areas = raw.areas.map((a, i): Area => {
-    const areaId = a.id as AreaId;
+    const areaId = a.id;
     const subAreas: SubArea[] = [];
     for (const s of a.subs) {
       subAreaOrder += 1;
@@ -74,7 +65,7 @@ export function fromMappingJson(raw: RawMapping): MappingData {
           areaId,
           subAreaId: s.id,
           familyId,
-          defectId: defectId as DefectId,
+          defectId: defectId,
         })),
       );
       if (entries.length === 0) continue;

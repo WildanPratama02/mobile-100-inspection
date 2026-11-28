@@ -544,13 +544,18 @@ paths:
     post:
       tags: [admin]
       operationId: adminImportAreaMap
-      summary: Upload the mapping workbook (doc 02 section 5.1); upsert areas, sub-areas, families and map rows, never delete.
+      summary: Upload the defect catalogue (doc 02 section 5.1a, ADR-026) or the old mapping workbook (doc 02 section 5.1); upsert, never delete.
       description: |
-        The same validation as the one-time import, against the stored defects (every DEFECT_ID must exist and carry
-        the stored name). Stored rows missing from the workbook stay as they are and are listed in `warnings`
-        (doc 04 section 10, A10). With any error a dry run reports the errors without counts and applying answers 422.
+        A file with a sheet `Defects` (a CSV with the column `Code Area`) is the adidas CTQ / FTW catalogue (ADR-026):
+        areas, sub-areas, CTQ classifications, defects, one map row per defect and the optional `Legacy Map` are
+        upserted; with `archiveMissing=true` every catalogue row not in the file is archived and listed in `archived`.
+        Any other workbook is the old mapping workbook, with the same validation as the one-time import against the
+        stored defects; stored rows missing from it stay as they are and are listed in `warnings` (doc 04 section 10,
+        A10). With any error a dry run reports the errors without counts and applying answers 422.
       security: [{ adminCookie: [] }]
-      parameters: [{ in: query, name: dryRun, schema: { type: boolean, default: true } }]
+      parameters:
+        - { in: query, name: dryRun, schema: { type: boolean, default: true } }
+        - { in: query, name: archiveMissing, description: 'Catalogue only (ADR-026 decision 7).', schema: { type: boolean, default: false } }
       requestBody:
         required: true
         content:
@@ -1315,7 +1320,7 @@ components:
             properties:
               sheet: { type: string }
               row: { type: integer, description: 'Row in the sheet; 1 is the header.' }
-              code: { type: string, examples: ['PO_EMPTY', 'ORDER_QTY_INVALID', 'DATE_INVALID', 'PO_CONFLICT', 'MAPPING_INVALID'] }
+              code: { type: string, examples: ['PO_EMPTY', 'ORDER_QTY_INVALID', 'DATE_INVALID', 'PO_CONFLICT', 'MAPPING_INVALID', 'CATALOGUE_INVALID'] }
               message: { type: string }
         warnings: { type: array, items: { type: string }, description: 'Not errors, e.g. stored rows the workbook does not list (A10).' }
         tables:
@@ -1325,6 +1330,10 @@ components:
             type: object
             required: [inserted, updated, unchanged]
             properties: { inserted: { type: integer }, updated: { type: integer }, unchanged: { type: integer } }
+        archived:
+          type: object
+          description: Catalogue import with `archiveMissing` (ADR-026) — ids archived, or to be archived in a dry run, per table.
+          additionalProperties: { type: array, items: { type: string } }
     AdminSubmissionSummary:
       type: object
       required: [id, displayNo, sealedAt, inspectionDate, username, level, factory, cell, po, partialText, qtyInspection, qtyDefect, qtyAGrade, qtyBGrade, rft, defectRate, photoCount, countingRule, revisionNo]
