@@ -33,25 +33,55 @@ export interface Problem {
   errors?: ProblemError[];
 }
 
+export type AdminRole = 'admin' | 'super_admin';
+export interface Archived {
+  archivedAt?: string | null;
+  archivedBy?: string | null;
+}
+export interface MasterUsage {
+  submissions: number;
+  revisions: number;
+  masterRows: number;
+  inUse: boolean;
+  action: 'delete' | 'archive';
+}
+export type MasterEntity =
+  | 'psi-users'
+  | 'factories'
+  | 'cells'
+  | 'pos'
+  | 'areas'
+  | 'sub-areas'
+  | 'ctq'
+  | 'defects'
+  | 'area-map'
+  | 'legacy-map';
+export interface AdminLegacyRow {
+  legacyDefectId: string;
+  defectId: string;
+  updatedBy: string;
+}
+
 export interface AdminMe {
+  role: AdminRole;
   username: string;
   lastLoginAt?: string;
 }
 
-export interface AdminPsiUser {
+export interface AdminPsiUser extends Archived {
   id: number;
   username: string;
   level: PsiLevel;
   active: boolean;
 }
 
-export interface AdminFactory {
+export interface AdminFactory extends Archived {
   id: number;
   name: string;
   active: boolean;
 }
 
-export interface AdminCell {
+export interface AdminCell extends Archived {
   id: number;
   factoryId: number;
   factory: string;
@@ -59,16 +89,16 @@ export interface AdminCell {
   active: boolean;
 }
 
-export interface AdminPo extends Po {
+export interface AdminPo extends Po, Archived {
   /** Not imported or editable until PRD OQ-06 is decided. */
   finished: boolean | null;
   active: boolean;
   source: string;
 }
 
-export type AdminPoInput = Partial<Omit<Po, 'po'>> & { active?: boolean };
+export type AdminPoInput = Partial<Po> & { active?: boolean };
 
-export interface AdminDefect {
+export interface AdminDefect extends Archived {
   id: DefectId;
   name: string;
   /** `null`: no category (ADR-026). */
@@ -80,7 +110,7 @@ export interface AdminDefect {
   active: boolean;
 }
 
-export interface AdminMapRow {
+export interface AdminMapRow extends Archived {
   id: string;
   areaId: AreaId;
   subAreaId: string;
@@ -90,13 +120,20 @@ export interface AdminMapRow {
 }
 
 export interface AdminAreaMap {
-  areas: { id: AreaId; name: string; sort: number; active: boolean }[];
-  subAreas: { id: string; areaId: AreaId; name: string; sort: number; active: boolean }[];
-  families: { id: string; name: string; active: boolean }[];
+  areas: (Archived & { id: AreaId; name: string; sort: number; active: boolean })[];
+  subAreas: (Archived & {
+    id: string;
+    areaId: AreaId;
+    name: string;
+    sort: number;
+    active: boolean;
+  })[];
+  families: (Archived & { id: string; name: string; active: boolean })[];
   rows: AdminMapRow[];
 }
 
 export interface ImportReport {
+  archived?: Record<string, string[]>;
   dryRun: boolean;
   read: number;
   inserted: number;
@@ -209,6 +246,7 @@ export interface RevisionHistoryEntry {
 }
 
 export interface AdminAccount {
+  role: AdminRole;
   id: number;
   username: string;
   active: boolean;

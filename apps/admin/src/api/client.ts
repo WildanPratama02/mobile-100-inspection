@@ -37,7 +37,7 @@ export function onAuthRequired(listener: Listener): () => void {
 }
 
 export interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH';
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   /** JSON body, or a `FormData` for the imports. */
   body?: unknown;
   query?: Record<string, string | number | boolean | undefined>;

@@ -1,3 +1,4 @@
+import { ArchiveFilter, MasterActions, MasterState } from '../common/MasterActions';
 import { useState } from 'react';
 import { Button, Pane } from '@m100/ui';
 import type { ApiError } from '../api/client';
@@ -15,7 +16,8 @@ const LEVELS: PsiLevel[] = ['PSI lv.1', 'PSI lv.2'];
 
 /** A2 — PSI users: Nama, Level, Aktif, search; add and edit, no delete (doc 05 §20.4). */
 export function PsiUsers() {
-  const users = useResource(api.listPsiUsers, 'psi-users');
+  const [archived, setArchived] = useState(false);
+  const users = useResource(() => api.listPsiUsers(archived), `psi-users:${archived}`);
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<AdminPsiUser | 'new' | null>(null);
 
@@ -25,13 +27,14 @@ export function PsiUsers() {
   const columns: Column<AdminPsiUser>[] = [
     { key: 'name', header: 'Nama', cell: (u) => u.username },
     { key: 'level', header: 'Level', cell: (u) => u.level },
-    { key: 'active', header: 'Aktif', cell: (u) => (u.active ? 'Ya' : 'Tidak') },
+    { key: 'active', header: 'Aktif', cell: (u) => <MasterState row={u} /> },
     {
       key: 'edit',
       header: '',
       cell: (u) => (
         <Button
           size="sm"
+          disabled={!!u.archivedAt}
           onClick={() => setEditing(u)}
           aria-label={`Ubah ${u.username} ${u.level}`}
         >
@@ -39,11 +42,25 @@ export function PsiUsers() {
         </Button>
       ),
     },
+    {
+      key: 'lifecycle',
+      header: '',
+      cell: (u) => (
+        <MasterActions
+          entity="psi-users"
+          id={u.id}
+          name={u.username + ' ' + u.level}
+          row={u}
+          onChanged={users.reload}
+        />
+      ),
+    },
   ];
 
   return (
     <Pane label="User PSI">
       <div className="adm-toolbar">
+        <ArchiveFilter value={archived} onChange={setArchived} />
         <h1 className="adm-title">User PSI</h1>
         <div className="adm-toolbar__end">
           <Button variant="primary" size="sm" icon="plus" onClick={() => setEditing('new')}>

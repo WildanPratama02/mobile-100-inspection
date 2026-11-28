@@ -1,3 +1,5 @@
+import { useSuperAdmin } from '../app/session';
+import { CheckField } from '../common/fields';
 import { useId, useState } from 'react';
 import { Button, Dialog, Notice } from '@m100/ui';
 import { ApiError } from '../api/client';
@@ -48,6 +50,8 @@ export interface ImportFlowProps {
  */
 export function ImportFlow({ kind, title, accept, hint, onClose, onApplied }: ImportFlowProps) {
   const toast = useToast();
+  const allowed = useSuperAdmin();
+  const [archiveMissing, setArchiveMissing] = useState(false);
   const inputId = useId();
   const [file, setFile] = useState<File | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
@@ -69,7 +73,7 @@ export function ImportFlow({ kind, title, accept, hint, onClose, onApplied }: Im
     }
     setBusy('check');
     try {
-      setReport(await api.runImport(kind, chosen, true));
+      setReport(await api.runImport(kind, chosen, true, archiveMissing));
     } catch (e) {
       setError(asApiError(e));
     } finally {
@@ -82,7 +86,7 @@ export function ImportFlow({ kind, title, accept, hint, onClose, onApplied }: Im
     setBusy('apply');
     setError(null);
     try {
-      const done = await api.runImport(kind, file, false);
+      const done = await api.runImport(kind, file, false, archiveMissing);
       toast(`Impor selesai: ${countsText(done)}.`);
       onApplied();
       onClose();
@@ -108,9 +112,27 @@ export function ImportFlow({ kind, title, accept, hint, onClose, onApplied }: Im
               </li>
             ))}
           </ol>
+          {kind === 'area-map' && allowed ? (
+            <CheckField
+              label="Arsipkan yang tidak ada di file"
+              checked={archiveMissing}
+              disabled={busy !== null}
+              onChange={(value) => {
+                setArchiveMissing(value);
+                setReport(null);
+                setFile(null);
+              }}
+            />
+          ) : null}
+          {kind === 'area-map' ? (
+            <a className="adm-link" href={api.catalogueTemplateUrl} download>
+              UNDUH TEMPLATE
+            </a>
+          ) : null}
           <div className="adm-field">
             <label htmlFor={inputId}>File</label>
             <input
+              key={String(archiveMissing)}
               id={inputId}
               className="adm-input"
               type="file"
@@ -158,6 +180,18 @@ function Report({ report }: { report: ImportReport }) {
           </div>
         ))}
       </dl>
+      {report.archived ? (
+        <div>
+          <h3>Arsip</h3>
+          <ul>
+            {Object.entries(report.archived).map(([entity, ids]) => (
+              <li key={entity}>
+                {entity}: {ids.length ? ids.join(', ') : 'Tidak ada'}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {report.errors.length > 0 ? (
         <>
           <Notice tone="danger">

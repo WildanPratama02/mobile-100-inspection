@@ -107,3 +107,9 @@ export function useSession(): SessionApi {
   if (!session) throw new Error('useSession outside SessionProvider');
   return session;
 }
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useSuperAdmin(): boolean {
+  const { state } = useSession();
+  return state.status === 'signed-in' && state.me.role === 'super_admin';
+}

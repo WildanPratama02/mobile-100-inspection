@@ -1,6 +1,10 @@
 /** One function per admin endpoint of doc 04 §8. */
 import { API_BASE, queryString, request } from './client';
 import type {
+  AdminRole,
+  MasterEntity,
+  MasterUsage,
+  AdminLegacyRow,
   AdminAccount,
   AdminAreaMap,
   AdminCell,
@@ -32,7 +36,8 @@ export const changeOwnPassword = (currentPassword: string, newPassword: string) 
   request<void>('/me/password', { method: 'POST', body: { currentPassword, newPassword } });
 
 // A2 PSI users.
-export const listPsiUsers = () => request<AdminPsiUser[]>('/psi-users');
+export const listPsiUsers = (archived = false) =>
+  request<AdminPsiUser[]>('/psi-users', { query: { archived: archived || undefined } });
 export const createPsiUser = (body: { username: string; level: PsiLevel }) =>
   request<AdminPsiUser>('/psi-users', { method: 'POST', body });
 export const updatePsiUser = (
@@ -41,13 +46,14 @@ export const updatePsiUser = (
 ) => request<AdminPsiUser>(`/psi-users/${id}`, { method: 'PATCH', body });
 
 // A3 Factories and cells.
-export const listFactories = () => request<AdminFactory[]>('/factories');
+export const listFactories = (archived = false) =>
+  request<AdminFactory[]>('/factories', { query: { archived: archived || undefined } });
 export const createFactory = (name: string) =>
   request<AdminFactory>('/factories', { method: 'POST', body: { name } });
 export const updateFactory = (id: number, body: Partial<{ name: string; active: boolean }>) =>
   request<AdminFactory>(`/factories/${id}`, { method: 'PATCH', body });
-export const listCells = (factoryId?: number) =>
-  request<AdminCell[]>('/cells', { query: { factoryId } });
+export const listCells = (factoryId?: number, archived = false) =>
+  request<AdminCell[]>('/cells', { query: { factoryId, archived: archived || undefined } });
 export const createCell = (factoryId: number, code: string) =>
   request<AdminCell>('/cells', { method: 'POST', body: { factoryId, code } });
 export const updateCell = (
@@ -56,19 +62,22 @@ export const updateCell = (
 ) => request<AdminCell>(`/cells/${id}`, { method: 'PATCH', body });
 
 // A4 POs.
-export const searchPos = (q: string) => request<AdminPo[]>('/pos', { query: { q } });
+export const searchPos = (q: string, archived = false) =>
+  request<AdminPo[]>('/pos', { query: { q, archived: archived || undefined } });
 export const createPo = (body: Po) => request<AdminPo>('/pos', { method: 'POST', body });
 export const updatePo = (po: string, body: AdminPoInput) =>
   request<AdminPo>(`/pos/${encodeURIComponent(po)}`, { method: 'PATCH', body });
 
 // A5 Defects and area map.
-export const listDefects = () => request<AdminDefect[]>('/defects');
+export const listDefects = (archived = false) =>
+  request<AdminDefect[]>('/defects', { query: { archived: archived || undefined } });
 export const updateDefect = (id: string, active: boolean) =>
   request<AdminDefect>(`/defects/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: { active },
   });
-export const getAreaMap = () => request<AdminAreaMap>('/area-map');
+export const getAreaMap = (archived = false) =>
+  request<AdminAreaMap>('/area-map', { query: { archived: archived || undefined } });
 export const updateMapRow = (id: string, active: boolean) =>
   request<AdminMapRow>(`/area-map/${encodeURIComponent(id)}`, {
     method: 'PATCH',
@@ -77,13 +86,18 @@ export const updateMapRow = (id: string, active: boolean) =>
 
 /** The two imports of the 3-step flow (doc 05 §20.5): a dry run first, then the real run. */
 export type ImportKind = 'pos' | 'area-map';
-export function runImport(kind: ImportKind, file: File, dryRun: boolean): Promise<ImportReport> {
+export function runImport(
+  kind: ImportKind,
+  file: File,
+  dryRun: boolean,
+  archiveMissing = false,
+): Promise<ImportReport> {
   const form = new FormData();
   form.append('file', file);
   return request<ImportReport>(`/${kind}/import`, {
     method: 'POST',
     body: form,
-    query: { dryRun },
+    query: { dryRun, ...(kind === 'area-map' ? { archiveMissing } : {}) },
   });
 }
 
@@ -120,8 +134,11 @@ export const exportCsvUrl = (filter: SubmissionFilter) =>
 
 // A6 Admins.
 export const listAdmins = () => request<AdminAccount[]>('/admins');
-export const createAdmin = (username: string, password: string) =>
-  request<AdminAccount>('/admins', { method: 'POST', body: { username, password } });
+export const createAdmin = (username: string, password: string, role?: AdminRole) =>
+  request<AdminAccount>('/admins', {
+    method: 'POST',
+    body: { username, password, ...(role ? { role } : {}) },
+  });
 export const setAdminActive = (id: number, active: boolean) =>
   request<AdminAccount>(`/admins/${id}`, { method: 'PATCH', body: { active } });
 export const resetAdminPassword = (id: number, password: string) =>
@@ -130,3 +147,26 @@ export const resetAdminPassword = (id: number, password: string) =>
 // A7 Audit log.
 export const readAuditLog = (filter: AuditFilter, page: number) =>
   request<Page<AuditLogEntry>>('/audit-log', { query: { ...filter, page } });
+
+export const listLegacyMap = () => request<AdminLegacyRow[]>('/legacy-map');
+export const setAdminRole = (id: number, role: AdminRole) =>
+  request<AdminAccount>(`/admins/${id}`, { method: 'PATCH', body: { role } });
+export const masterUsage = (entity: MasterEntity, id: string | number) =>
+  request<MasterUsage>(`/${entity}/${encodeURIComponent(id)}/usage`);
+export const removeMaster = (entity: MasterEntity, id: string | number) =>
+  request<{ action: 'deleted' | 'archived'; usage: MasterUsage }>(
+    `/${entity}/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
+export const restoreMaster = (entity: MasterEntity, id: string | number) =>
+  request<{ restored: true }>(`/${entity}/${encodeURIComponent(id)}/restore`, { method: 'POST' });
+export const saveCatalogue = (
+  entity: MasterEntity,
+  id: string | null,
+  body: Record<string, unknown>,
+) =>
+  request<unknown>(`/${entity}${id === null ? '' : '/' + encodeURIComponent(id)}`, {
+    method: id === null ? 'POST' : 'PATCH',
+    body,
+  });
+export const catalogueTemplateUrl = API_BASE + '/area-map/template';

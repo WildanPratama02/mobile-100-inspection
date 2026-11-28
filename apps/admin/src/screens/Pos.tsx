@@ -1,3 +1,5 @@
+import { useSuperAdmin } from '../app/session';
+import { ArchiveFilter, MasterActions, MasterState } from '../common/MasterActions';
 import { useState, type FormEvent } from 'react';
 import { Button, Pane } from '@m100/ui';
 import type { ApiError } from '../api/client';
@@ -16,13 +18,14 @@ export const MIN_QUERY = 3;
 
 /** A4 — search (PO / article / model), up to 50 hits, add, edit one PO, import (doc 05 §20.5). */
 export function Pos() {
+  const [archived, setArchived] = useState(false);
   const [draft, setDraft] = useState('');
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<AdminPo | 'new' | null>(null);
   const [importing, setImporting] = useState(false);
   const hits = useResource(
-    () => (q.length >= MIN_QUERY ? api.searchPos(q) : Promise.resolve(null)),
-    q,
+    () => (q.length >= MIN_QUERY ? api.searchPos(q, archived) : Promise.resolve(null)),
+    `${q}:${archived}`,
   );
 
   const search = (event: FormEvent) => {
@@ -43,14 +46,26 @@ export function Pos() {
       header: 'Finished',
       cell: (p) => (p.finished === null ? '—' : p.finished ? 'Ya' : 'Tidak'),
     },
-    { key: 'active', header: 'Aktif', cell: (p) => (p.active ? 'Ya' : 'Tidak') },
+    { key: 'active', header: 'Aktif', cell: (p) => <MasterState row={p} /> },
     {
       key: 'edit',
       header: '',
       cell: (p) => (
-        <Button size="sm" onClick={() => setEditing(p)} aria-label={`Ubah PO ${p.po}`}>
+        <Button
+          size="sm"
+          disabled={!!p.archivedAt}
+          onClick={() => setEditing(p)}
+          aria-label={`Ubah PO ${p.po}`}
+        >
           UBAH
         </Button>
+      ),
+    },
+    {
+      key: 'lifecycle',
+      header: '',
+      cell: (p) => (
+        <MasterActions entity="pos" id={p.po} name={'PO ' + p.po} row={p} onChanged={hits.reload} />
       ),
     },
   ];
@@ -58,6 +73,7 @@ export function Pos() {
   return (
     <Pane label="PO">
       <div className="adm-toolbar">
+        <ArchiveFilter value={archived} onChange={setArchived} />
         <h1 className="adm-title">PO</h1>
         <div className="adm-toolbar__end">
           <Button size="sm" onClick={() => setImporting(true)}>
@@ -178,6 +194,11 @@ function PoDialog({
   onSaved: (po: AdminPo) => void;
 }) {
   const toast = useToast();
+  const allowed = useSuperAdmin();
+  const usage = useResource(
+    () => (po && allowed ? api.masterUsage('pos', po.po) : Promise.resolve(null)),
+    po?.po ?? 'new',
+  );
   const initial = formOf(po);
   const [form, setForm] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -189,6 +210,7 @@ function PoDialog({
 
   const qtyOk = QTY.test(form.orderQty.trim());
   const changes: AdminPoInput = {};
+  if (allowed && form.po !== initial.po) changes.po = form.po.trim();
   if (form.article !== initial.article) changes.article = form.article;
   if (form.model !== initial.model) changes.model = form.model;
   if (form.destination !== initial.destination) changes.destination = form.destination;
@@ -228,20 +250,33 @@ function PoDialog({
       busy={busy}
       error={error}
       wide
-      submitDisabled={!qtyOk || (po ? !dirty : !form.po.trim())}
+      submitDisabled={
+        !qtyOk ||
+        !form.po.trim() ||
+        (po ? !dirty : false) ||
+        (allowed && !!po && usage.state !== 'ok')
+      }
       onSubmit={() => void submit()}
       onClose={onClose}
     >
-      {po ? null : (
+      {po && allowed && usage.state === 'error' ? (
+        <LoadError error={usage.error} onRetry={usage.reload} />
+      ) : null}
+      {!po || allowed ? (
         <TextField
           label="PO"
           value={form.po}
           onChange={set('po')}
           maxLength={40}
           autoComplete="off"
-          hint="Nomor PO tidak bisa diubah setelah disimpan."
+          readOnly={!!po && (usage.state !== 'ok' || !!usage.data?.inUse)}
+          hint={
+            po && usage.data?.inUse
+              ? 'Kode tidak bisa diubah karena sudah dipakai submission.'
+              : undefined
+          }
         />
-      )}
+      ) : null}
       <TextField label="Article" value={form.article} onChange={set('article')} maxLength={200} />
       <TextField label="Model" value={form.model} onChange={set('model')} maxLength={200} />
       <TextField

@@ -1,3 +1,4 @@
+import { ArchiveFilter, MasterActions, MasterState } from '../common/MasterActions';
 import { useState } from 'react';
 import { Button, Pane } from '@m100/ui';
 import type { ApiError } from '../api/client';
@@ -15,12 +16,13 @@ type Editing =
 
 /** A3 — two linked tables: factories, and the cells of the chosen factory (doc 05 §20.4). */
 export function FactoriesCells() {
-  const factories = useResource(api.listFactories, 'factories');
+  const [archived, setArchived] = useState(false);
+  const factories = useResource(() => api.listFactories(archived), `factories:${archived}`);
   const [chosenId, setChosenId] = useState<number | null>(null);
   const chosen = factories.data?.find((f) => f.id === chosenId) ?? factories.data?.[0] ?? null;
   const cells = useResource(
-    () => (chosen ? api.listCells(chosen.id) : Promise.resolve([])),
-    `cells:${chosen?.id ?? ''}`,
+    () => (chosen ? api.listCells(chosen.id, archived) : Promise.resolve([])),
+    `cells:${chosen?.id ?? ''}:${archived}`,
   );
   const [editing, setEditing] = useState<Editing>(null);
 
@@ -39,13 +41,14 @@ export function FactoriesCells() {
         </button>
       ),
     },
-    { key: 'active', header: 'Aktif', cell: (f) => (f.active ? 'Ya' : 'Tidak') },
+    { key: 'active', header: 'Aktif', cell: (f) => <MasterState row={f} /> },
     {
       key: 'edit',
       header: '',
       cell: (f) => (
         <Button
           size="sm"
+          disabled={!!f.archivedAt}
           onClick={() => setEditing({ kind: 'factory', row: f })}
           aria-label={`Ubah ${f.name}`}
         >
@@ -53,23 +56,44 @@ export function FactoriesCells() {
         </Button>
       ),
     },
+    {
+      key: 'lifecycle',
+      header: '',
+      cell: (f) => (
+        <MasterActions
+          entity="factories"
+          id={f.id}
+          name={f.name}
+          row={f}
+          onChanged={factories.reload}
+        />
+      ),
+    },
   ];
 
   const cellColumns: Column<AdminCell>[] = [
     { key: 'code', header: 'Cell', cell: (c) => c.code },
     { key: 'factory', header: 'Factory', cell: (c) => c.factory },
-    { key: 'active', header: 'Aktif', cell: (c) => (c.active ? 'Ya' : 'Tidak') },
+    { key: 'active', header: 'Aktif', cell: (c) => <MasterState row={c} /> },
     {
       key: 'edit',
       header: '',
       cell: (c) => (
         <Button
           size="sm"
+          disabled={!!c.archivedAt}
           onClick={() => setEditing({ kind: 'cell', row: c })}
           aria-label={`Ubah ${c.code}`}
         >
           UBAH
         </Button>
+      ),
+    },
+    {
+      key: 'lifecycle',
+      header: '',
+      cell: (c) => (
+        <MasterActions entity="cells" id={c.id} name={c.code} row={c} onChanged={cells.reload} />
       ),
     },
   ];
@@ -82,6 +106,7 @@ export function FactoriesCells() {
 
   return (
     <Pane label="Factory & cell">
+      <ArchiveFilter value={archived} onChange={setArchived} />
       <h1 className="adm-title">Factory &amp; cell</h1>
       <div className="adm-split">
         <section aria-label="Factory">

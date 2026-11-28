@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { Button, Pane } from '@m100/ui';
+import { Button, Chip, Pane } from '@m100/ui';
 import type { ApiError } from '../api/client';
 import * as api from '../api/endpoints';
-import type { AdminAccount } from '../api/types';
-import { useSession } from '../app/session';
+import type { AdminAccount, AdminRole } from '../api/types';
+import { useSession, useSuperAdmin } from '../app/session';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { DataTable, type Column } from '../common/DataTable';
-import { TextField } from '../common/fields';
+import { TextField, SelectInput } from '../common/fields';
 import { FormDialog } from '../common/FormDialog';
 import { Empty, LoadError, Loading } from '../common/StateView';
 import { useToast } from '../common/toast';
@@ -18,6 +18,7 @@ type Action =
   | { kind: 'add' }
   | { kind: 'reset'; admin: AdminAccount }
   | { kind: 'active'; admin: AdminAccount }
+  | { kind: 'role'; admin: AdminAccount }
   | null;
 
 /** The refusals of doc 04 §10 A15, by `errors[].code`. */
@@ -36,6 +37,7 @@ function refusedText(error: ApiError): string | undefined {
 /** A6 — admins: add, reset a password, deactivate / reactivate (doc 05 §20.6). */
 export function Admins() {
   const { state } = useSession();
+  const allowed = useSuperAdmin();
   const self = state.status === 'signed-in' ? state.me.username : '';
   const admins = useResource(api.listAdmins, 'admins');
   const [action, setAction] = useState<Action>(null);
@@ -46,6 +48,11 @@ export function Admins() {
       key: 'username',
       header: 'Username',
       cell: (a) => (a.username === self ? `${a.username} (Anda)` : a.username),
+    },
+    {
+      key: 'role',
+      header: 'Peran',
+      cell: (a) => <Chip tone="role">{a.role === 'super_admin' ? 'Super Admin' : 'Admin'}</Chip>,
     },
     { key: 'last', header: 'Login terakhir', cell: (a) => moment(a.lastLoginAt) },
     { key: 'active', header: 'Aktif', cell: (a) => (a.active ? 'Ya' : 'Tidak') },
@@ -62,6 +69,15 @@ export function Admins() {
         const lastActive = a.active && activeCount <= 1;
         return (
           <div className="adm-actions">
+            {allowed && a.username !== self ? (
+              <Button
+                size="sm"
+                aria-label={`Ubah peran ${a.username}`}
+                onClick={() => setAction({ kind: 'role', admin: a })}
+              >
+                UBAH PERAN
+              </Button>
+            ) : null}
             <Button
               size="sm"
               onClick={() => setAction({ kind: 'reset', admin: a })}
@@ -72,7 +88,15 @@ export function Admins() {
             <Button
               size="sm"
               variant={a.active ? 'danger' : 'secondary'}
-              disabled={a.active && (a.username === self || lastActive)}
+              disabled={
+                a.active &&
+                (a.username === self ||
+                  lastActive ||
+                  (a.role === 'super_admin' &&
+                    (admins.data ?? []).filter(
+                      (other) => other.active && other.role === 'super_admin',
+                    ).length <= 1))
+              }
               title={
                 a.username === self
                   ? REFUSED.SELF
@@ -130,6 +154,9 @@ export function Admins() {
           onSaved={done}
         />
       ) : null}
+      {action?.kind === 'role' && allowed ? (
+        <RoleDialog admin={action.admin} onClose={() => setAction(null)} onSaved={done} />
+      ) : null}
       {action?.kind === 'active' ? (
         <ActiveDialog admin={action.admin} onClose={() => setAction(null)} onSaved={done} />
       ) : null}
@@ -154,13 +181,15 @@ function PasswordDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const name = username.trim();
+  const allowed = useSuperAdmin();
+  const [role, setRole] = useState<AdminRole>('admin');
 
   const submit = async () => {
     setBusy(true);
     setError(null);
     try {
       if (admin) await api.resetAdminPassword(admin.id, password);
-      else await api.createAdmin(name, password);
+      else await api.createAdmin(name, password, allowed ? role : undefined);
       toast(admin ? `Password ${admin.username} direset.` : `Admin ${name} ditambahkan.`);
       onSaved();
     } catch (e) {
@@ -172,7 +201,7 @@ function PasswordDialog({
   return (
     <FormDialog
       title={admin ? `Reset password: ${admin.username}` : 'Tambah admin'}
-      dirty={name !== '' || password !== '' || repeat !== ''}
+      dirty={name !== '' || password !== '' || repeat !== '' || role !== 'admin'}
       busy={busy}
       error={error}
       errorText={refusedText}
@@ -189,6 +218,14 @@ function PasswordDialog({
           autoComplete="off"
         />
       )}
+      {!admin && allowed ? (
+        <SelectInput
+          label="Peran"
+          value={role}
+          onChange={(v) => setRole(v as AdminRole)}
+          options={ROLE_OPTIONS}
+        />
+      ) : null}
       <TextField
         label={admin ? 'Password baru' : 'Password awal'}
         type="password"
@@ -257,5 +294,54 @@ function ActiveDialog({
         {active ? '' : ' Akun ini tidak bisa login lagi sampai diaktifkan.'}
       </p>
     </ConfirmDialog>
+  );
+}
+
+const ROLE_OPTIONS = [
+  { value: 'admin', label: 'Admin' },
+  { value: 'super_admin', label: 'Super Admin' },
+];
+function RoleDialog({
+  admin,
+  onClose,
+  onSaved,
+}: {
+  admin: AdminAccount;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [role, setRole] = useState<AdminRole>(admin.role);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const toast = useToast();
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.setAdminRole(admin.id, role);
+      toast('Peran disimpan.');
+      onSaved();
+    } catch (e) {
+      setError(asApiError(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <FormDialog
+      title={`Ubah peran: ${admin.username}`}
+      dirty={role !== admin.role}
+      busy={busy}
+      error={error}
+      submitDisabled={role === admin.role}
+      onSubmit={() => void save()}
+      onClose={onClose}
+    >
+      <SelectInput
+        label="Peran"
+        value={role}
+        onChange={(v) => setRole(v as AdminRole)}
+        options={ROLE_OPTIONS}
+      />
+    </FormDialog>
   );
 }

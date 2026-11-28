@@ -456,9 +456,9 @@ Split into two independently validated commits.
 - [x] Jest with PostgreSQL: an admin gets `403 FORBIDDEN` on delete, restore, code edits, roles and `archiveMissing`; the last active Super Admin cannot lose the role; each master change writes one audit row and bumps `master_version`.
 - [x] Jest: unused CTQ deletion, used-defect archiving with submission detail preserved, inactive restore, used-code rejection, catalogue editing and template download; OpenAPI contracts checked.
 
-**T10.5b: admin UI (pending).** A2-A4 full editing, delete/archive dialog, Arsip filter and restore; A5 catalogue editor tabs and import options; A6 role chip, creation and role change. Restricted actions hidden from ordinary admins.
-- [ ] Vitest components for role visibility, editors and delete/restore flows.
-- [ ] Playwright: a Super Admin edits a defect description, deletes an unused CTQ (gone) and a used defect (archived, still on the submission detail), restores it; an admin sees no delete.
+**T10.5b: admin UI.** A2-A4 full editing, delete/archive dialog, Arsip filter and restore; A5 catalogue editor tabs and import options; A6 role chip, creation and role change. Restricted actions hidden from ordinary admins. The existing Map tab remains available alongside the catalogue tabs. Legacy names include archived defects; the archiveMissing checkbox resets the preview and requires choosing the file again.
+- [x] Vitest components for role visibility, used-code locking, description editing, delete/archive/restore, server refusals and import-preview invalidation (53 admin tests in total).
+- [x] Playwright: a Super Admin edits a defect description, deletes an unused CTQ (gone) and a used defect (archived, still on the submission detail), restores it inactive; an admin sees no delete or role controls. Role creation/change also covered; all 38 admin scenarios pass.
 
 ### T10.6 Tablet Defect screen
 Area buttons with counts and the Trefoil, the Upper modal, CTQ and FTW levels with description, code and category chip, breadcrumb; exports and the history with FTW code and description.
