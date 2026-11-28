@@ -904,21 +904,25 @@
   overflow-y: auto;
 }
 .m100-area-grid {
+  position: relative;
+  isolation: isolate;
   display: grid;
-  gap: var(--space-3);
   padding: var(--space-2);
 }
 .m100-area-grid__logo {
+  position: absolute;
+  inset: var(--space-2);
+  z-index: -1;
   display: block;
-  width: 100%;
-  height: clamp(56px, 15vh, 140px);
   background: var(--ink-3);
+  opacity: 0.18;
+  pointer-events: none;
   mask-repeat: no-repeat;
   mask-position: center;
   mask-size: contain;
 }
 .m100-area-grid.is-disabled .m100-area-grid__logo {
-  opacity: 0.5;
+  opacity: 0.09;
 }
 .m100-area-grid__buttons {
   display: grid;
@@ -935,7 +939,7 @@
   gap: var(--space-1);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
   color: var(--ink);
   font: inherit;
   cursor: pointer;
@@ -974,17 +978,10 @@
   .m100-area-grid__buttons {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .m100-area-grid__logo {
-    height: 64px;
-  }
 }
 @media (orientation: landscape) and (max-height: 480px) {
   .m100-area-grid {
-    gap: var(--space-1);
     padding: 0;
-  }
-  .m100-area-grid__logo {
-    height: 44px;
   }
   .m100-area-grid__buttons {
     grid-template-columns: repeat(3, minmax(0, 1fr));

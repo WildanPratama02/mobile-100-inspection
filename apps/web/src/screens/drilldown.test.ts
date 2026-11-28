@@ -129,21 +129,15 @@ describe('counts and history', () => {
 
 it('uses FTW thresholds, skips only implicit levels and counts every area and sub-area', async () => {
   const { catalogue } = await import('./catalogue-fixture');
-  const { singleDefect } = await import('./drilldown');
+  const { ftwChoices } = await import('./drilldown');
   const other = selectArea(catalogue, '1400');
-  expect(singleDefect(catalogue, other)).toEqual({
-    areaId: '1400',
-    subAreaId: '1400',
-    familyId: '51.14',
-    defectId: '1400',
-  });
+  expect(other).toEqual({ areaId: '1400', subAreaId: '1400', familyId: null });
   expect(up(catalogue, other)).toEqual(NO_PATH);
-  const upper = selectFamily(selectSubArea(catalogue, '300', '320'), '51.6');
-  expect(crumbs(catalogue, upper).map((c) => c.label)).toEqual([
-    'UPPER',
-    'UPPER STITCHING',
-    '51.6 Stitch / Seam appearance',
-  ]);
+  const upper = selectSubArea(catalogue, '300', '320');
+  expect(crumbs(catalogue, upper).map((c) => c.label)).toEqual(['UPPER', 'UPPER STITCHING']);
+  const choices = ftwChoices(catalogue, '300', '320');
+  expect(choices.find(({ defect }) => defect.id === '320.01')?.entry.familyId).toBe('51.6');
+  expect(choices.find(({ defect }) => defect.id === '320.03')?.entry.familyId).not.toBe('51.6');
   const entries = ['320.01', '320.02', '100.02'].map((id) =>
     catalogue.map.find((e) => e.defectId === id)!,
   );

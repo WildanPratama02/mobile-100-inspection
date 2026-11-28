@@ -34,13 +34,19 @@ export function selectSubArea(
   areaId: AreaId,
   subAreaId: string,
 ): DefectPath {
-  return { areaId, subAreaId, familyId: onlyFamily(mapping, subAreaId)?.id ?? null };
+  return {
+    areaId,
+    subAreaId,
+    familyId: /^\d/.test(areaId) ? null : (onlyFamily(mapping, subAreaId)?.id ?? null),
+  };
 }
 
 /** Opens an area from its pill; a different area replaces the path (doc 05 §11.3). */
 export function selectArea(mapping: MappingIndex, areaId: AreaId): DefectPath {
   const sub = onlySubArea(mapping, areaId);
-  return sub ? selectSubArea(mapping, areaId, sub.id) : { areaId, subAreaId: null, familyId: null };
+  return sub && (!/^\d/.test(areaId) || sub.id === areaId)
+    ? selectSubArea(mapping, areaId, sub.id)
+    : { areaId, subAreaId: null, familyId: null };
 }
 
 export function selectFamily(path: DefectPath, familyId: string): DefectPath {
@@ -54,10 +60,10 @@ export function selectFamily(path: DefectPath, familyId: string): DefectPath {
 export function up(mapping: MappingIndex, path: DefectPath): DefectPath | null {
   const { areaId, subAreaId, familyId } = path;
   if (!areaId) return null;
-  if (subAreaId && familyId && !onlyFamily(mapping, subAreaId)) {
+  if (!/^\d/.test(areaId) && subAreaId && familyId && !onlyFamily(mapping, subAreaId)) {
     return { areaId, subAreaId, familyId: null };
   }
-  if (subAreaId && !onlySubArea(mapping, areaId))
+  if (subAreaId && selectArea(mapping, areaId).subAreaId === null)
     return { areaId, subAreaId: null, familyId: null };
   return NO_PATH;
 }
@@ -75,13 +81,13 @@ export function crumbs(mapping: MappingIndex, path: DefectPath): Crumb[] {
   const list: Crumb[] = [
     { label: mapping.area(areaId)?.name ?? areaId, path: selectArea(mapping, areaId) },
   ];
-  if (subAreaId && !onlySubArea(mapping, areaId)) {
+  if (subAreaId && selectArea(mapping, areaId).subAreaId === null) {
     list.push({
       label: mapping.subArea(subAreaId)?.name ?? subAreaId,
       path: selectSubArea(mapping, areaId, subAreaId),
     });
   }
-  if (subAreaId && familyId && !onlyFamily(mapping, subAreaId)) {
+  if (!/^\d/.test(areaId) && subAreaId && familyId && !onlyFamily(mapping, subAreaId)) {
     list.push({
       label: `${/^\d/.test(familyId) ? familyId + ' ' : ''}${mapping.family(familyId)?.name ?? familyId}`,
       path,
@@ -126,13 +132,23 @@ export function historyPath(mapping: MappingIndex, f: Finding): string {
   const where = onlySubArea(mapping, f.areaId)
     ? area
     : `${area} › ${mapping.subArea(f.subAreaId)?.name ?? f.subAreaId}`;
-  return `${where} · ${/^\d/.test(f.familyId) ? f.familyId + ' ' : ''}${mapping.family(f.familyId)?.name ?? f.familyId} · ${f.inspectionType}`;
+  return `${where} · ${/^\d/.test(f.familyId) ? 'CTQ ' + f.familyId + ' ' : ''}${mapping.family(f.familyId)?.name ?? f.familyId} · ${f.inspectionType}`;
 }
 
-/** The last single-option level is an immediate tap in the FTW catalogue (BR-08). */
-export function singleDefect(mapping: MappingIndex, path: DefectPath): AreaMapEntry | null {
-  const { areaId, subAreaId, familyId } = path;
-  if (!areaId || !/^\d/.test(areaId) || !subAreaId || !familyId) return null;
-  const rows = mapping.defectsOf(subAreaId, familyId);
-  return rows.length === 1 ? { areaId, subAreaId, familyId, defectId: rows[0]!.id } : null;
+/** FTW choices carry their mapped CTQ so the tap records the correct placement. */
+export function ftwChoices(mapping: MappingIndex, areaId: AreaId, subAreaId: string) {
+  return mapping
+    .familiesOf(subAreaId)
+    .flatMap((family) =>
+      mapping.defectsOf(subAreaId, family.id).map((defect) => ({
+        defect,
+        entry: {
+          areaId,
+          subAreaId,
+          familyId: family.id,
+          defectId: defect.id,
+        } satisfies AreaMapEntry,
+      })),
+    )
+    .sort((a, b) => a.defect.id.localeCompare(b.defect.id));
 }

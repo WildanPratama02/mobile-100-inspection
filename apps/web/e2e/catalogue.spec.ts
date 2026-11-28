@@ -67,7 +67,6 @@ async function stitching(page: Page) {
     .getByRole('dialog', { name: 'UPPER', exact: true })
     .getByRole('button', { name: /320/ })
     .click();
-  await choice(page, 'Stitch / Seam appearance').click();
 }
 const row = (page: Page, id: string) =>
   page
@@ -100,12 +99,11 @@ for (const viewport of [
     const history = page.getByRole('region', { name: 'Riwayat defect' }).getByRole('listitem');
     await expect(history).toHaveCount(1);
     await expect(history).toContainText('320.01');
+    await expect(history).toContainText('CTQ 51.6 Stitch / Seam appearance');
     await expect(history).toContainText('not 9-10 stitches/inch');
     await expect(upper(page)).toContainText('2');
     await bar(page, 'UNDO').click();
     await expect(upper(page)).toContainText('1');
-    await bar(page, 'BACK').click();
-    await expect(choice(page, 'Stitch / Seam appearance')).toBeVisible();
     await bar(page, 'BACK').click();
     await expect(page.getByRole('dialog', { name: 'UPPER', exact: true })).toBeVisible();
     await page.getByRole('dialog').getByRole('button', { name: 'BATAL' }).click();
@@ -119,7 +117,6 @@ for (const viewport of [
     await page.getByRole('button', { name: 'END INSPECTION', exact: true }).click();
     await page.getByRole('button', { name: 'B-GRADE', exact: true }).click();
     await pill(page, '100 PACKING AND LABELING').click();
-    await choice(page, 'Inner box / Polybag').click();
     await row(page, '100.02').click();
     await expect(history).toContainText('100.02');
     await page.getByRole('button', { name: 'END INSPECTION', exact: true }).click();

@@ -28,7 +28,18 @@ const classChip = (c: AdminFinding['classification']) =>
 const FINDINGS: Column<AdminFinding>[] = [
   { key: 'area', header: 'Area', cell: (f) => f.areaName },
   { key: 'sub', header: 'Sub-area', cell: (f) => f.subAreaName },
-  { key: 'family', header: 'Family', cell: (f) => f.familyName },
+  {
+    key: 'family',
+    header: 'CTQ / Family',
+    cell: (f) =>
+      /^\d/.test(f.familyId) ? (
+        <>
+          <span className="adm-mono">{f.familyId}</span> {f.familyName}
+        </>
+      ) : (
+        f.familyName
+      ),
+  },
   {
     key: 'defect',
     header: 'Defect',

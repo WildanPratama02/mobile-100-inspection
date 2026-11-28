@@ -62,6 +62,8 @@ test('Super Admin edits description, deletes unused CTQ, archives a used defect 
       .getByRole('row')
       .filter({ hasText: '999.01' }),
   ).toContainText('E2E CATALOGUE DEFECT');
+  await expect(page.getByRole('columnheader', { name: 'CTQ / Family' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '98.98 E2E used CTQ' })).toBeVisible();
   await page.goto('/admin/defects');
   await page.getByLabel('Arsip', { exact: true }).check();
   await page.getByLabel('Cari defect').fill('999.01');

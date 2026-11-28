@@ -62,8 +62,8 @@ sudo bash /opt/m100/current/deploy/linux/m100.sh import-master --mapping /opt/m1
 Tidak ada submission yang diubah dan tidak ada katalog lama yang dihapus. Jalankan dry run yang sama sekali lagi: tidak boleh ada perubahan baru atau arsip tambahan. Catat versi master dan audit impor. Gunakan refresh master data pada Pengaturan tablet, lalu periksa:
 
 - [ ] Semua check readiness lulus dan perangkat memakai versi aplikasi/master yang diharapkan.
-- [ ] Tablet menampilkan 10 area; UPPER membuka 6 sub-area; 320 / 51.6 / 320.01 mencatat REWORK dan 100 / 52.2 / 100.02 mencatat B-GRADE.
-- [ ] UNDO, BACK dan reload mempertahankan hasil sesuai aksi. Defect 1400 tercatat langsung tanpa kategori.
+- [ ] Tablet menampilkan 10 area; UPPER membuka 6 sub-area; 320 / 320.01 mencatat REWORK dan 100 / 100.02 mencatat B-GRADE. Riwayat menampilkan CTQ 51.6 dan 52.2.
+- [ ] UNDO, BACK dan reload mempertahankan hasil sesuai aksi. Ketuk baris FTW 1400 untuk mencatat defect tanpa kategori.
 - [ ] Satu PO baru berhasil dikirim beserta foto yang diwajibkan; simpan nomor submission dan bukti foto.
 - [ ] Submission lama terbuka di admin beserta nama dan foto lama; view laporan menampilkan kolom FTW hasil legacy map.
 - [ ] Admin biasa tidak melihat tombol hapus/ubah peran; akun Super Admin dan audit bekerja.

@@ -583,17 +583,15 @@ describe('ADR-026 CTQ / FTW catalogue', () => {
     let modal = await screen.findByRole('dialog', { name: 'UPPER' });
     fireEvent.click(within(modal).getByRole('button', { name: /UPPER STITCHING/ }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    fireEvent.click(option('Stitch / Seam appearance'));
     const row = await waitFor(() => option('WRONG STITCH LENGTH'));
     expect(row).toHaveTextContent('320.01');
     expect(row).toHaveTextContent('not 9-10 stitches/inch');
     fireEvent.click(row);
     await toast('+1 Defect');
     expect(historyRows()[0]).toHaveTextContent('320.01');
+    expect(historyRows()[0]).toHaveTextContent('CTQ 51.6 Stitch / Seam appearance');
     expect(historyRows()[0]).toHaveTextContent('not 9-10 stitches/inch');
     expect(pill('300 UPPER')).toHaveTextContent('1');
-    fireEvent.click(bar('BACK'));
-    await waitFor(() => option('Stitch / Seam appearance'));
     fireEvent.click(bar('BACK'));
     modal = await screen.findByRole('dialog', { name: 'UPPER' });
     expect(within(modal).getByRole('button', { name: /UPPER STITCHING/ })).toHaveTextContent(/1$/);
@@ -601,22 +599,27 @@ describe('ADR-026 CTQ / FTW catalogue', () => {
     await waitFor(() => expect(pill('300 UPPER')).toHaveAttribute('aria-pressed', 'false'));
   });
 
-  it('skips implicit sub-areas, records singleton 1400 and 360 directly and supports UNDO', async () => {
+  it('skips implicit sub-areas and requires an explicit defect tap for 1400 and 360', async () => {
     renderDefect(catalogue);
     await startRework();
     fireEvent.click(pill('100 PACKING AND LABELING'));
-    await waitFor(() => option('Inner box / Polybag'));
+    await waitFor(() => within(pick()).getByRole('button', { name: /100\.02/ }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     fireEvent.click(pill('1400 OTHER DEFECTS'));
+    const other = await waitFor(() => within(pick()).getByRole('button', { name: /1400/ }));
+    expect(session().active?.defects).toHaveLength(0);
+    fireEvent.click(other);
     await toast('+1 Defect');
     expect(session().active?.defects.at(-1)?.defectId).toBe('1400');
-    expect(within(pick()).queryByRole('button')).not.toBeInTheDocument();
     expect(historyRows()[0]?.querySelector('.m100-chip')).toBeNull();
     fireEvent.click(bar('BACK'));
     await waitFor(() => expect(store.getState().view.defectPath).toEqual(NO_PATH));
     fireEvent.click(pill('300 UPPER'));
     const modal = await screen.findByRole('dialog', { name: 'UPPER' });
     fireEvent.click(within(modal).getByRole('button', { name: /OTHER DEFECTS/ }));
+    const upperOther = await waitFor(() => within(pick()).getByRole('button', { name: /360/ }));
+    expect(session().active?.defects).toHaveLength(1);
+    fireEvent.click(upperOther);
     await waitFor(() => expect(session().active?.defects.at(-1)?.defectId).toBe('360'));
     fireEvent.click(bar('UNDO'));
     await toast('Defect terakhir dibatalkan');
@@ -624,16 +627,16 @@ describe('ADR-026 CTQ / FTW catalogue', () => {
   });
 });
 
-it('keeps a branching CTQ list ready when its single-defect option records directly', async () => {
+it('keeps the FTW list ready for repeated taps', async () => {
   renderDefect(catalogue);
   await startRework();
   fireEvent.click(pill('300 UPPER'));
   const modal = await screen.findByRole('dialog', { name: 'UPPER' });
   fireEvent.click(within(modal).getByRole('button', { name: /UPPER STITCHING/ }));
-  fireEvent.click(await waitFor(() => option('Others')));
+  fireEvent.click(await waitFor(() => within(pick()).getByRole('button', { name: /320\.03/ })));
   await waitFor(() => expect(session().active?.defects.at(-1)?.defectId).toBe('320.03'));
-  expect(option('Others')).toBeVisible();
-  fireEvent.click(option('Others'));
+  expect(within(pick()).getByRole('button', { name: /320\.03/ })).toBeVisible();
+  fireEvent.click(within(pick()).getByRole('button', { name: /320\.03/ }));
   await waitFor(() => expect(session().active?.defects).toHaveLength(2));
   fireEvent.click(bar('BACK'));
   expect(await screen.findByRole('dialog', { name: 'UPPER' })).toBeVisible();

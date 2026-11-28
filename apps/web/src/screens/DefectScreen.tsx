@@ -55,7 +55,7 @@ import {
   selectSubArea,
   selectArea,
   up,
-  singleDefect,
+  ftwChoices,
 } from './drilldown';
 import { NoDefectDialog } from './NoDefectDialog';
 import './screens.css';
@@ -101,7 +101,10 @@ export function DefectScreen({ po }: DefectScreenProps) {
   const mapping = useMapping();
   const toast = useToast();
   const session = useAppStore((s) => s.sessions[po.po]);
-  const path = useAppStore((s) => s.view.defectPath);
+  const savedPath = useAppStore((s) => s.view.defectPath);
+  // Sessions opened with the old FTW flow can still have a CTQ in their saved path.
+  const path =
+    savedPath.areaId && /^\d/.test(savedPath.areaId) ? { ...savedPath, familyId: null } : savedPath;
   const tap = useAppStore((s) => s.tap);
   const setView = useAppStore((s) => s.setView);
   const level = useAppStore((s) => s.auth?.level ?? 'PSI lv.1');
@@ -223,20 +226,12 @@ export function DefectScreen({ po }: DefectScreenProps) {
     !active ? (room ? 'idle' : 'disabled') : active.type === type ? 'active' : 'disabled';
 
   const counts = areaCounts(defects);
-  const choose = (next: DefectPath) => {
-    const entry = singleDefect(mapping, next);
-    // A CTQ containing one defect is itself the tap target; keep its parent list ready for another tap.
-    go(
-      entry && mapping.familiesOf(entry.subAreaId).length > 1 ? { ...next, familyId: null } : next,
-    );
-    if (entry) record(entry);
-  };
   const subAreaModal =
     !!active &&
     !!path.areaId &&
     /^\d/.test(path.areaId) &&
     !path.subAreaId &&
-    mapping.subAreasOf(path.areaId).length > 1;
+    mapping.subAreasOf(path.areaId).length > 0;
 
   return (
     <main className="app-screen defect">
@@ -277,7 +272,7 @@ export function DefectScreen({ po }: DefectScreenProps) {
                 ? `${area.id} ${area.name}`
                 : areaLabels([area.id], mapping).toUpperCase()
             }
-            onSelect={(id) => choose(selectArea(mapping, id))}
+            onSelect={(id) => go(selectArea(mapping, id))}
           />
         </div>
         <CommandButton
@@ -321,7 +316,7 @@ export function DefectScreen({ po }: DefectScreenProps) {
           path={path}
           defects={defects}
           flash={optionFlash}
-          onPath={choose}
+          onPath={go}
           onDefect={record}
         />
 
@@ -402,7 +397,7 @@ export function DefectScreen({ po }: DefectScreenProps) {
                   code={sub.id}
                   sub={`${defectCountOf(mapping, sub.id)} defect`}
                   count={countWhere(defects, { subAreaId: sub.id }) || undefined}
-                  onClick={() => choose(selectSubArea(mapping, path.areaId!, sub.id))}
+                  onClick={() => go(selectSubArea(mapping, path.areaId!, sub.id))}
                 />
               ))}
             </List>
@@ -475,7 +470,7 @@ function DrillDown({ active, tapped, path, defects, flash, onPath, onDefect }: D
         ))}
       </List>
     );
-  } else if (level === 2 || !familyId) {
+  } else if (!/^\d/.test(areaId) && !familyId) {
     content = (
       <List>
         {mapping.familiesOf(subAreaId).map((f) => (
@@ -491,29 +486,30 @@ function DrillDown({ active, tapped, path, defects, flash, onPath, onDefect }: D
         ))}
       </List>
     );
-  } else if (singleDefect(mapping, path)) {
-    content = (
-      <Hint
-        title="Catat defect"
-        text="Sentuh area lagi untuk mencatat defect berikutnya, atau gunakan BACK untuk memilih CTQ lain."
-      />
-    );
   } else {
+    const choices = /^\d/.test(areaId)
+      ? ftwChoices(mapping, areaId, subAreaId)
+      : familyId
+        ? mapping.defectsOf(subAreaId, familyId).map((defect) => ({
+            defect,
+            entry: { areaId, subAreaId, familyId, defectId: defect.id },
+          }))
+        : [];
     content = (
       <List>
-        {mapping.defectsOf(subAreaId, familyId).map((d) => {
-          const flashing = flash?.key === d.id;
+        {choices.map(({ defect, entry }) => {
+          const flashing = flash?.key === defect.id;
           return (
             <OptionRow
-              key={flashing ? `${d.id}#${flash.n}` : d.id}
+              key={flashing ? `${defect.id}#${flash.n}` : defect.id}
               kind="defect"
-              title={d.name}
-              code={/^\d/.test(d.id) ? d.id : undefined}
-              sub={d.description ?? undefined}
-              classification={toneOf(d.classification) ?? undefined}
-              qty={countWhere(defects, { subAreaId, defectId: d.id })}
+              title={defect.name}
+              code={/^\d/.test(defect.id) ? defect.id : undefined}
+              sub={defect.description ?? undefined}
+              classification={toneOf(defect.classification) ?? undefined}
+              qty={countWhere(defects, entry)}
               flash={flashing}
-              onClick={() => onDefect({ areaId, subAreaId, familyId, defectId: d.id })}
+              onClick={() => onDefect(entry)}
             />
           );
         })}
