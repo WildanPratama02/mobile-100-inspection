@@ -1197,6 +1197,8 @@ components:
             - NOT_FOUND
             - CONFLICT
             - REVISION_CONFLICT
+            - FORBIDDEN
+            - IN_USE
             - IMPORT_INVALID
             - INTERNAL
         detail: { type: string, description: 'Indonesian, ready to show to the PSI.' }
