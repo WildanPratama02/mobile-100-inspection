@@ -202,3 +202,102 @@ it('changing archiveMissing invalidates the import preview and carries the optio
     expect(api.runImport).toHaveBeenLastCalledWith('area-map', file, false, true),
   );
 });
+
+describe('A5 tab Area Soiling (ADR-027)', () => {
+  const soilingArea = { id: 'S05', name: 'TOE CAP', sort: 1, active: true, archivedAt: null };
+  const soilingRow = {
+    id: 7,
+    subAreaId: '320',
+    familyId: '51.6',
+    soilingAreaId: 'S05',
+    sort: 1,
+    active: true,
+    archivedAt: null,
+  };
+  beforeEach(() => {
+    vi.mocked(api.getAreaMap).mockResolvedValue({
+      ...map,
+      soilingAreas: [soilingArea],
+      soilingMap: [soilingRow],
+    });
+  });
+  const openTab = async () => {
+    mount(<Defects />);
+    await screen.findByText('Test defect');
+    fireEvent.click(screen.getByRole('tab', { name: 'Area Soiling' }));
+    return screen.findByRole('region', { name: 'Peta soiling' });
+  };
+
+  it('lists the soiling areas and the soiling map with names', async () => {
+    const mapTable = await openTab();
+    expect(within(mapTable).getByText('320 UPPER PART')).toBeVisible();
+    expect(within(mapTable).getByText('51.6 Stitching')).toBeVisible();
+    expect(within(mapTable).getByText('TOE CAP')).toBeVisible();
+    const areas = screen.getByRole('region', { name: 'Area soiling' });
+    expect(within(areas).getByText('S05')).toBeVisible();
+  });
+
+  it('lets a Super Admin add a soiling area and a map row', async () => {
+    vi.mocked(api.masterUsage).mockResolvedValue(unused);
+    await openTab();
+    fireEvent.click(screen.getByRole('button', { name: 'Tambah Area soiling' }));
+    let dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Kode'), { target: { value: 'S20' } });
+    fireEvent.change(within(dialog).getByLabelText('Nama (huruf kapital)'), {
+      target: { value: 'OUTSOLE EDGE' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Urutan'), { target: { value: '3' } });
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'SIMPAN' })).toBeEnabled(),
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'SIMPAN' }));
+    await waitFor(() =>
+      expect(api.saveCatalogue).toHaveBeenCalledWith('soiling-areas', null, {
+        id: 'S20',
+        name: 'OUTSOLE EDGE',
+        sort: 3,
+      }),
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Tambah Peta soiling' }));
+    dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Sub-area'), { target: { value: '320' } });
+    fireEvent.change(within(dialog).getByLabelText('CTQ'), { target: { value: '51.6' } });
+    fireEvent.change(within(dialog).getByLabelText('Area soiling'), { target: { value: 'S05' } });
+    fireEvent.change(within(dialog).getByLabelText('Urutan'), { target: { value: '2' } });
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'SIMPAN' })).toBeEnabled(),
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'SIMPAN' }));
+    await waitFor(() =>
+      expect(api.saveCatalogue).toHaveBeenCalledWith('soiling-map', null, {
+        subAreaId: '320',
+        familyId: '51.6',
+        soilingAreaId: 'S05',
+        sort: 2,
+      }),
+    );
+  });
+
+  it('edits a map row by its number', async () => {
+    vi.mocked(api.masterUsage).mockResolvedValue(unused);
+    await openTab();
+    fireEvent.click(screen.getByRole('button', { name: 'Ubah 7' }));
+    const dialog = screen.getByRole('dialog');
+    await waitFor(() => expect(within(dialog).getByLabelText('Aktif')).toBeChecked());
+    fireEvent.click(within(dialog).getByLabelText('Aktif'));
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'SIMPAN' })).toBeEnabled(),
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'SIMPAN' }));
+    await waitFor(() =>
+      expect(api.saveCatalogue).toHaveBeenCalledWith('soiling-map', '7', { active: false }),
+    );
+  });
+
+  it('shows ordinary admins the tables without add, edit or delete', async () => {
+    session.role = 'admin';
+    await openTab();
+    expect(screen.queryByRole('button', { name: /^(Hapus|Ubah|Tambah) / })).not.toBeInTheDocument();
+  });
+});

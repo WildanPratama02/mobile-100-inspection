@@ -50,6 +50,11 @@ const FINDINGS: Column<AdminFinding>[] = [
     ),
   },
   {
+    key: 'soiling',
+    header: 'Area soiling',
+    cell: (f) => f.soilingAreaName ?? '–',
+  },
+  {
     key: 'type',
     header: 'Inspeksi',
     cell: (f) => <Chip tone={f.inspectionType === 'REWORK' ? 'rework' : 'bgrade'} />,
@@ -215,7 +220,9 @@ function Body({ s }: { s: AdminSubmissionDetail }) {
           label="Temuan"
           columns={FINDINGS}
           rows={s.findings}
-          rowKey={(f) => `${f.inspectionType}:${f.areaId}:${f.subAreaId}:${f.defectId}`}
+          rowKey={(f) =>
+            `${f.inspectionType}:${f.areaId}:${f.subAreaId}:${f.defectId}:${f.soilingAreaId ?? ''}`
+          }
         />
       )}
 
@@ -254,6 +261,12 @@ function Body({ s }: { s: AdminSubmissionDetail }) {
 function History({ entries, s }: { entries: RevisionHistoryEntry[]; s: AdminSubmissionDetail }) {
   const show = (field: string, value: unknown): string =>
     changeValue(field, value, s.orderQty, moment);
+  // ADR-027: names of the soiling areas this version shows; a soiling area only in an older version shows its code.
+  const soilingNames = new Map(
+    s.findings.flatMap((f) =>
+      f.soilingAreaId ? [[f.soilingAreaId, f.soilingAreaName ?? f.soilingAreaId] as const] : [],
+    ),
+  );
   return (
     <ol className="adm-history">
       {entries.map((e) => {
@@ -270,7 +283,7 @@ function History({ entries, s }: { entries: RevisionHistoryEntry[]; s: AdminSubm
             {e.reason ? <p>{e.reason}</p> : null}
             {e.changes ? (
               <ul>
-                {changeLines(e.changes, show).map((line) => (
+                {changeLines(e.changes, show, (x) => soilingNames.get(x) ?? x).map((line) => (
                   <li key={line}>{line}</li>
                 ))}
               </ul>

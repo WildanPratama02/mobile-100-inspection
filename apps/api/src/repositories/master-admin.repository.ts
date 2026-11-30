@@ -143,6 +143,10 @@ export interface AdminAreaMap {
   subAreas: AdminSubArea[];
   families: AdminFamily[];
   rows: AdminMapRow[];
+  /** ADR-027, by sort. */
+  soilingAreas: AdminSoilingArea[];
+  /** ADR-027, by sub-area, CTQ and sort. */
+  soilingMap: AdminSoilingMapRow[];
 }
 
 /** The tables an admin changes row by row, with the row type and the key of each. */
@@ -239,6 +243,10 @@ export interface MasterAdminRepository {
   areaMap(): Promise<AdminAreaMap>;
   /** By legacy id. */
   legacyMap(): Promise<AdminLegacyRow[]>;
+  /** By sort, then id (ADR-027). */
+  soilingAreas(): Promise<AdminSoilingArea[]>;
+  /** By sub-area, CTQ, sort, then id (ADR-027). */
+  soilingMap(): Promise<AdminSoilingMapRow[]>;
 }
 
 const ENTITY: Record<AdminTable, EntityTarget<ObjectLiteral>> = {
@@ -302,12 +310,36 @@ export class TypeOrmMasterAdminRepository implements MasterAdminRepository {
       ).map(plain),
       families: (await m.find(FamilyEntity, { order: { id: 'ASC' } })).map(plain),
       rows: (await m.find(AreaMapEntity, { order: { id: 'ASC' } })).map(plain),
+      soilingAreas: (await m.find(SoilingAreaEntity, { order: { sort: 'ASC', id: 'ASC' } })).map(
+        plain,
+      ),
+      soilingMap: (
+        await m.find(SoilingMapEntity, {
+          order: { subAreaId: 'ASC', familyId: 'ASC', sort: 'ASC', id: 'ASC' },
+        })
+      ).map(plain),
     };
   }
 
   async legacyMap(): Promise<AdminLegacyRow[]> {
     const rows = await this.manager().then((m) =>
       m.find(LegacyMapEntity, { order: { legacyDefectId: 'ASC' } }),
+    );
+    return rows.map(plain);
+  }
+
+  async soilingAreas(): Promise<AdminSoilingArea[]> {
+    const rows = await this.manager().then((m) =>
+      m.find(SoilingAreaEntity, { order: { sort: 'ASC', id: 'ASC' } }),
+    );
+    return rows.map(plain);
+  }
+
+  async soilingMap(): Promise<AdminSoilingMapRow[]> {
+    const rows = await this.manager().then((m) =>
+      m.find(SoilingMapEntity, {
+        order: { subAreaId: 'ASC', familyId: 'ASC', sort: 'ASC', id: 'ASC' },
+      }),
     );
     return rows.map(plain);
   }

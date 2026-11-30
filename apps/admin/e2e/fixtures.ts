@@ -129,6 +129,17 @@ export interface SubmissionExtras {
   noDefect?: number;
 }
 
+/** The master document a newly registered tablet downloads (`GET /master-data`, doc 04 §3.2). */
+export async function tabletMasterData(sql: Sql): Promise<{
+  soilingAreas?: { id: string; name: string; order: number }[];
+  soilingMap?: { subAreaId: string; familyId: string; soilingAreaId: string; order: number }[];
+}> {
+  const tablet = await addTablet(sql);
+  const res = await fetch(`${api()}/master-data`, { headers: { 'X-Device-Key': tablet.key } });
+  if (!res.ok) throw new Error(`master-data: ${String(res.status)} ${await res.text()}`);
+  return (await res.json()) as Awaited<ReturnType<typeof tabletMasterData>>;
+}
+
 /** WIB ISO 8601 of now minus `secondsAgo`, as the tablet sends its moments. */
 function wib(secondsAgo = 0): string {
   return new Date(Date.now() - secondsAgo * 1000 + 7 * 3600_000)

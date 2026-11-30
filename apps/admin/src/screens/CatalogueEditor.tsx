@@ -28,7 +28,12 @@ export const CATEGORY_OPTIONS = [
   { value: 'CRITICAL', label: 'CRITICAL - AQL 0' },
 ];
 
-function fieldsFor(entity: MasterEntity, map: AdminAreaMap, defects: AdminDefect[]): Field[] {
+function fieldsFor(
+  entity: MasterEntity,
+  map: AdminAreaMap,
+  defects: AdminDefect[],
+  soilingAreas: { id: string; name: string }[],
+): Field[] {
   const options = (rows: { id: string; name: string }[]) =>
     rows.map((r) => ({ value: r.id, label: `${r.id} ${r.name}` }));
   const code = { key: 'id', label: entity === 'defects' ? 'Kode FTW' : 'Kode' };
@@ -62,6 +67,16 @@ function fieldsFor(entity: MasterEntity, map: AdminAreaMap, defects: AdminDefect
       ];
     case 'legacy-map':
       return [{ key: 'legacyDefectId', label: 'Kode lama D###' }, defect];
+    // ADR-027: names in upper case, as the owner's list.
+    case 'soiling-areas':
+      return [code, { key: 'name', label: 'Nama (huruf kapital)' }, sort];
+    case 'soiling-map':
+      return [
+        { key: 'subAreaId', label: 'Sub-area', options: options(map.subAreas) },
+        { key: 'familyId', label: 'CTQ', options: options(map.families) },
+        { key: 'soilingAreaId', label: 'Area soiling', options: options(soilingAreas) },
+        sort,
+      ];
     default:
       return [];
   }
@@ -73,6 +88,7 @@ export function CatalogueEditor({
   row,
   map,
   defects,
+  soilingAreas = [],
   onClose,
   onSaved,
 }: {
@@ -81,10 +97,11 @@ export function CatalogueEditor({
   row: CatalogueRow | null;
   map: AdminAreaMap;
   defects: AdminDefect[];
+  soilingAreas?: { id: string; name: string }[];
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const fields = fieldsFor(entity, map, defects);
+  const fields = fieldsFor(entity, map, defects, soilingAreas);
   const initial = Object.fromEntries(
     fields.map((f) => [f.key, String(row?.[f.key] ?? (f.number ? 0 : ''))]),
   );

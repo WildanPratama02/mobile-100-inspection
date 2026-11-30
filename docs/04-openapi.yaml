@@ -757,6 +757,82 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
+  /admin/soiling-areas:
+    get:
+      tags: [admin]
+      operationId: adminListSoilingAreas
+      summary: The soiling areas (ADR-027, doc 02 section 3.7), by sort.
+      security: [{ adminCookie: [] }]
+      parameters: [{ in: query, name: archived, description: 'Include archived rows.', schema: { type: boolean, default: false } }]
+      responses:
+        '200': { description: Master rows including inactive., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/AdminSoilingArea' } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    post:
+      tags: [admin]
+      operationId: adminCreateSoilingArea
+      summary: Add a soiling area (Super Admin, ADR-027).
+      security: [{ adminCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [id, name, sort], properties: { id: { $ref: '#/components/schemas/SoilingAreaId' }, name: { type: string, description: 'Upper case.' }, sort: { type: integer, minimum: 0 } } } } } }
+      responses:
+        '201': { description: Created., content: { application/json: { schema: { $ref: '#/components/schemas/AdminSoilingArea' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /admin/soiling-areas/{id}:
+    patch:
+      tags: [admin]
+      operationId: adminUpdateSoilingArea
+      summary: Edit a soiling area; its code only while unused (Super Admin, ADR-027).
+      security: [{ adminCookie: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, minProperties: 1, properties: { id: { $ref: '#/components/schemas/SoilingAreaId' }, name: { type: string }, sort: { type: integer, minimum: 0 }, active: { type: boolean } } } } } }
+      responses:
+        '200': { description: Updated., content: { application/json: { schema: { $ref: '#/components/schemas/AdminSoilingArea' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InUse' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /admin/soiling-map:
+    get:
+      tags: [admin]
+      operationId: adminListSoilingMap
+      summary: Which soiling areas a sub-area and CTQ classification offer (ADR-027, doc 02 section 3.7).
+      security: [{ adminCookie: [] }]
+      parameters: [{ in: query, name: archived, description: 'Include archived rows.', schema: { type: boolean, default: false } }]
+      responses:
+        '200': { description: Master rows including inactive., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/AdminSoilingMapRow' } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+    post:
+      tags: [admin]
+      operationId: adminCreateSoilingMapRow
+      summary: Offer a soiling area for a sub-area and CTQ classification (Super Admin, ADR-027).
+      security: [{ adminCookie: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [subAreaId, familyId, soilingAreaId, sort], properties: { subAreaId: { type: string }, familyId: { type: string }, soilingAreaId: { $ref: '#/components/schemas/SoilingAreaId' }, sort: { type: integer, minimum: 0 } } } } } }
+      responses:
+        '201': { description: Created., content: { application/json: { schema: { $ref: '#/components/schemas/AdminSoilingMapRow' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+  /admin/soiling-map/{id}:
+    patch:
+      tags: [admin]
+      operationId: adminUpdateSoilingMapRow
+      summary: Edit a soiling map row (Super Admin, ADR-027).
+      security: [{ adminCookie: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: integer } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, minProperties: 1, properties: { subAreaId: { type: string }, familyId: { type: string }, soilingAreaId: { $ref: '#/components/schemas/SoilingAreaId' }, sort: { type: integer, minimum: 0 }, active: { type: boolean } } } } } }
+      responses:
+        '200': { description: Updated., content: { application/json: { schema: { $ref: '#/components/schemas/AdminSoilingMapRow' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
   /admin/{entity}/{id}/usage:
     get:
       tags: [admin]
@@ -1574,7 +1650,7 @@ components:
         active: { type: boolean }
     AdminAreaMap:
       type: object
-      required: [areas, subAreas, families, rows]
+      required: [areas, subAreas, families, rows, soilingAreas, soilingMap]
       properties:
         areas:
           type: array
@@ -1595,6 +1671,8 @@ components:
             required: [id, name, active]
             properties: { id: { type: string }, name: { type: string }, active: { type: boolean } }
         rows: { type: array, items: { $ref: '#/components/schemas/AdminMapRow' } }
+        soilingAreas: { type: array, description: 'ADR-027, the rows of GET /admin/soiling-areas.', items: { $ref: '#/components/schemas/AdminSoilingArea' } }
+        soilingMap: { type: array, description: 'ADR-027, the rows of GET /admin/soiling-map.', items: { $ref: '#/components/schemas/AdminSoilingMapRow' } }
     ImportReport:
       type: object
       required: [dryRun, read, inserted, updated, skipped, errors, warnings]
@@ -1871,7 +1949,7 @@ components:
       enum: [admin, super_admin]
     MasterEntity:
       type: string
-      enum: [psi-users, factories, cells, pos, areas, sub-areas, ctq, defects, area-map, legacy-map]
+      enum: [psi-users, factories, cells, pos, areas, sub-areas, ctq, defects, area-map, legacy-map, soiling-areas, soiling-map]
     MasterUsage:
       type: object
       required: [submissions, revisions, masterRows, inUse, action]
@@ -1893,6 +1971,14 @@ components:
       type: object
       required: [id, name, active]
       properties: { id: { type: string }, name: { type: string }, active: { type: boolean }, archivedAt: { type: [string, 'null'] }, archivedBy: { type: [string, 'null'] } }
+    AdminSoilingArea:
+      type: object
+      required: [id, name, sort, active]
+      properties: { id: { $ref: '#/components/schemas/SoilingAreaId' }, name: { type: string }, sort: { type: integer }, active: { type: boolean }, archivedAt: { type: [string, 'null'] }, archivedBy: { type: [string, 'null'] } }
+    AdminSoilingMapRow:
+      type: object
+      required: [id, subAreaId, familyId, soilingAreaId, sort, active]
+      properties: { id: { type: integer }, subAreaId: { type: string }, familyId: { type: string }, soilingAreaId: { $ref: '#/components/schemas/SoilingAreaId' }, sort: { type: integer }, active: { type: boolean }, archivedAt: { type: [string, 'null'] }, archivedBy: { type: [string, 'null'] } }
     AdminLegacyRow:
       type: object
       required: [legacyDefectId, defectId, updatedBy]

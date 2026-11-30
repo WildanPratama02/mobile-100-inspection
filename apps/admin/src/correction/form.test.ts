@@ -207,6 +207,47 @@ describe('the correction form (doc 05 §20.3a)', () => {
     expect(request.photos).toEqual([{ defectId: A.defectId, keep: true }]);
   });
 
+  it('ADR-027: keeps the soiling area of each finding, so one defect at two soiling areas is no duplicate', () => {
+    const soiled: AdminSubmissionDetail = {
+      ...LV2,
+      findings: [
+        { ...finding(A, 2, 1), soilingAreaId: 'S05', soilingAreaName: 'TOE CAP' },
+        { ...finding(A, 1, 2), soilingAreaId: 'S06', soilingAreaName: 'VAMP' },
+        { ...finding(B, 2, 3), soilingAreaId: null, soilingAreaName: null },
+      ],
+    };
+    const form = formFromDetail(soiled);
+    expect(form.findings.map((f) => f.soilingAreaId)).toEqual(['S05', 'S06', '']);
+    const unchanged = evaluate(form, soiled, context(soiled));
+    expect(unchanged.problems).toEqual([]);
+    expect(unchanged.changes).toMatchObject({ findingsAdded: [], findingsRemoved: [] });
+    const request = requestFromForm(form, soiled, 'id', 'reason', context(soiled).familyOf);
+    expect(request.findings.map((f) => f.soilingAreaId)).toEqual(['S05', 'S06', undefined]);
+    expect('soilingAreaId' in request.findings[2]!).toBe(false);
+
+    // Moving the VAMP finding to EYESTAY: one finding removed, one added, both named.
+    const moved = {
+      ...form,
+      findings: form.findings.map((f) =>
+        f.soilingAreaId === 'S06' ? { ...f, soilingAreaId: 'S07' } : f,
+      ),
+    };
+    const result = evaluate(moved, soiled, context(soiled));
+    expect(result.problems).toEqual([]);
+    const names: Record<string, string> = { S05: 'TOE CAP', S06: 'VAMP', S07: 'EYESTAY' };
+    expect(
+      changeLines(
+        result.changes!,
+        (f, v) => changeValue(f, v, 100, String),
+        (x) => names[x] ?? x,
+      ),
+    ).toEqual([
+      `Finding baru: ${A.defectId} · EYESTAY REWORK (1)`,
+      `Finding dihapus: ${A.defectId} · VAMP REWORK (1)`,
+    ]);
+    expect(newFinding().soilingAreaId).toBe('');
+  });
+
   it('maps a server path to its field', () => {
     expect(fieldOf('findings[2].qty')).toBe('findings.2');
     expect(fieldOf('photos[1].keep')).toBe('photos');

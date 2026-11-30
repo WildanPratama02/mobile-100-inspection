@@ -160,6 +160,33 @@ function Editor({ master, onReload }: { master: Master; onReload: () => void }) 
       label: defectLabel(defects, x),
     }));
 
+  // ADR-027 (decision of 30 Nov 2026, option a): a finding of a sub-area and CTQ with soiling areas may name one of
+  // them; the choice is offered only there, and a finding read from the submission keeps its own.
+  const soilingNames = new Map<string, string>([
+    ...(master.areaMap.soilingAreas ?? []).map((a) => [a.id, a.name] as const),
+    ...d.findings.flatMap((f) =>
+      f.soilingAreaId ? [[f.soilingAreaId, f.soilingAreaName ?? f.soilingAreaId] as const] : [],
+    ),
+  ]);
+  const soilingOf = (f: FormFinding) => {
+    const familyId = f.defectId ? familyOf(f.subAreaId, f.defectId) : '';
+    const offered = (master.areaMap.soilingMap ?? [])
+      .filter(
+        (m) =>
+          m.active &&
+          m.subAreaId === f.subAreaId &&
+          m.familyId === familyId &&
+          (master.areaMap.soilingAreas ?? []).some((a) => a.id === m.soilingAreaId && a.active),
+      )
+      .sort((a, b) => a.sort - b.sort || a.id - b.id)
+      .map((m) => m.soilingAreaId);
+    const ids =
+      f.soilingAreaId && !offered.includes(f.soilingAreaId)
+        ? [f.soilingAreaId, ...offered]
+        : offered;
+    return ids.map((value) => ({ value, label: soilingNames.get(value) ?? value }));
+  };
+
   const photoList = photoRows(form, d, lookup);
   const originalPhoto = new Map(d.photos.map((p) => [p.defectId, p.url]));
 
@@ -406,6 +433,7 @@ function Editor({ master, onReload }: { master: Master; onReload: () => void }) 
               <th>Area</th>
               <th>Sub-area</th>
               <th>Defect</th>
+              <th>Area soiling</th>
               <th>Qty</th>
               <th>
                 <span className="adm-meta">Aksi</span>
@@ -433,7 +461,7 @@ function Editor({ master, onReload }: { master: Master; onReload: () => void }) 
                     label={`Area temuan ${i + 1}`}
                     value={f.areaId}
                     onChange={(areaId) =>
-                      setFinding(f.key, { areaId, subAreaId: '', defectId: '' })
+                      setFinding(f.key, { areaId, subAreaId: '', defectId: '', soilingAreaId: '' })
                     }
                     options={areas}
                     emptyLabel="Pilih"
@@ -443,7 +471,9 @@ function Editor({ master, onReload }: { master: Master; onReload: () => void }) 
                   <SelectInput
                     label={`Sub-area temuan ${i + 1}`}
                     value={f.subAreaId}
-                    onChange={(subAreaId) => setFinding(f.key, { subAreaId, defectId: '' })}
+                    onChange={(subAreaId) =>
+                      setFinding(f.key, { subAreaId, defectId: '', soilingAreaId: '' })
+                    }
                     options={subAreasOf(f.areaId)}
                     emptyLabel="Pilih"
                   />
@@ -452,11 +482,24 @@ function Editor({ master, onReload }: { master: Master; onReload: () => void }) 
                   <SelectInput
                     label={`Defect temuan ${i + 1}`}
                     value={f.defectId}
-                    onChange={(defectId) => setFinding(f.key, { defectId })}
+                    onChange={(defectId) => setFinding(f.key, { defectId, soilingAreaId: '' })}
                     options={defectsOf(f.subAreaId)}
                     emptyLabel="Pilih"
                     problem={problems.get(`findings.${i}`)}
                   />
+                </td>
+                <td>
+                  {soilingOf(f).length > 0 ? (
+                    <SelectInput
+                      label={`Area soiling temuan ${i + 1}`}
+                      value={f.soilingAreaId}
+                      onChange={(soilingAreaId) => setFinding(f.key, { soilingAreaId })}
+                      options={soilingOf(f)}
+                      emptyLabel="Tanpa area soiling"
+                    />
+                  ) : (
+                    <span className="adm-meta">–</span>
+                  )}
                 </td>
                 <td>
                   <TextField
@@ -574,7 +617,9 @@ function Editor({ master, onReload }: { master: Master; onReload: () => void }) 
         >
           <ul className="adm-changes">
             {evaluation.changes
-              ? changeLines(evaluation.changes, show).map((line) => <li key={line}>{line}</li>)
+              ? changeLines(evaluation.changes, show, (x) => soilingNames.get(x) ?? x).map(
+                  (line) => <li key={line}>{line}</li>,
+                )
               : null}
           </ul>
           <div className="adm-field">

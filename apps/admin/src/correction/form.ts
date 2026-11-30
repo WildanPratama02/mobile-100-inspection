@@ -35,6 +35,8 @@ export interface FormFinding {
   subAreaId: string;
   defectId: string;
   qty: string;
+  /** ADR-027: the soiling area, `''` without one. */
+  soilingAreaId: string;
 }
 
 /** A defect's photo in the form: the one of the effective version, or a new file. */
@@ -107,6 +109,7 @@ export function formFromDetail(d: AdminSubmissionDetail): CorrectionForm {
       subAreaId: f.subAreaId,
       defectId: f.defectId,
       qty: String(f.qty),
+      soilingAreaId: f.soilingAreaId ?? '',
     })),
     photos: Object.fromEntries(d.photos.map((p) => [p.defectId, { kind: 'keep' as const }])),
   };
@@ -120,6 +123,7 @@ export function newFinding(): FormFinding {
     subAreaId: '',
     defectId: '',
     qty: '1',
+    soilingAreaId: '',
   };
 }
 
@@ -160,6 +164,7 @@ export function baseVersion(d: AdminSubmissionDetail): SubmissionVersion {
       defectId: f.defectId,
       qty: f.qty,
       firstRecordedAt: f.firstRecordedAt,
+      ...(f.soilingAreaId ? { soilingAreaId: f.soilingAreaId } : {}),
     })),
     photos: d.photos.map((p) => ({ defectId: p.defectId, sha256: `kept:${p.id}` })),
   };
@@ -261,6 +266,7 @@ export function requestFromForm(
       familyId: familyOf(f.subAreaId, f.defectId),
       defectId: f.defectId,
       qty: whole(f.qty),
+      ...(f.soilingAreaId ? { soilingAreaId: f.soilingAreaId } : {}),
     })),
     photos,
   };
@@ -408,16 +414,20 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
 export function changeLines(
   changes: RevisionChanges,
   show: (field: string, value: unknown) => string,
+  /** ADR-027: the name of a soiling area; its code when unknown. */
+  soilingName: (id: string) => string = (id) => id,
 ): string[] {
+  const at = (f: { soilingAreaId?: string }) =>
+    f.soilingAreaId ? ` · ${soilingName(f.soilingAreaId)}` : '';
   const lines = changes.fields.map(
     (c) => `${FIELD_LABELS[c.field] ?? c.field}: ${show(c.field, c.old)} → ${show(c.field, c.new)}`,
   );
   for (const f of changes.findingsAdded)
-    lines.push(`Finding baru: ${f.defectId} ${f.inspectionType} (${f.qty})`);
+    lines.push(`Finding baru: ${f.defectId}${at(f)} ${f.inspectionType} (${f.qty})`);
   for (const f of changes.findingsRemoved)
-    lines.push(`Finding dihapus: ${f.defectId} ${f.inspectionType} (${f.qty})`);
+    lines.push(`Finding dihapus: ${f.defectId}${at(f)} ${f.inspectionType} (${f.qty})`);
   for (const f of changes.findingsChanged) {
-    lines.push(`Finding ${f.defectId} ${f.inspectionType}: ${f.oldQty} → ${f.qty}`);
+    lines.push(`Finding ${f.defectId}${at(f)} ${f.inspectionType}: ${f.oldQty} → ${f.qty}`);
   }
   for (const d of changes.photosReplaced) lines.push(`Foto diganti: ${d}`);
   for (const d of changes.photosAdded) lines.push(`Foto baru: ${d}`);

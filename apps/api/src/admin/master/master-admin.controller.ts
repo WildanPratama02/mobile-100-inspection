@@ -27,6 +27,8 @@ import type {
   AdminMapRow,
   AdminPo,
   AdminPsiUser,
+  AdminSoilingArea,
+  AdminSoilingMapRow,
   AdminSubArea,
 } from '../../repositories/master-admin.repository';
 import type { MasterUsage } from '../../repositories/master-usage.repository';
@@ -282,6 +284,50 @@ export class MasterAdminController {
     @Body() body: unknown,
   ): Promise<AdminLegacyRow> {
     return this.master.updateLegacyRow(req.admin!, id, body);
+  }
+
+  // ADR-027 soiling areas and the soiling map (Super Admin edits)
+
+  @Get('soiling-areas')
+  soilingAreas(@Query() query: unknown): Promise<AdminSoilingArea[]> {
+    return this.master.soilingAreas(query);
+  }
+
+  @Post('soiling-areas')
+  @SuperAdmin()
+  createSoilingArea(@Req() req: AuthRequest, @Body() body: unknown): Promise<AdminSoilingArea> {
+    return this.master.createSoilingArea(req.admin!, body);
+  }
+
+  @Patch('soiling-areas/:id')
+  @SuperAdmin()
+  updateSoilingArea(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<AdminSoilingArea> {
+    return this.master.updateSoilingArea(req.admin!, id, body);
+  }
+
+  @Get('soiling-map')
+  soilingMap(@Query() query: unknown): Promise<AdminSoilingMapRow[]> {
+    return this.master.soilingMap(query);
+  }
+
+  @Post('soiling-map')
+  @SuperAdmin()
+  createSoilingMapRow(@Req() req: AuthRequest, @Body() body: unknown): Promise<AdminSoilingMapRow> {
+    return this.master.createSoilingMapRow(req.admin!, body);
+  }
+
+  @Patch('soiling-map/:id')
+  @SuperAdmin()
+  updateSoilingMapRow(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<AdminSoilingMapRow> {
+    return this.master.updateSoilingMapRow(req.admin!, id, body);
   }
 
   // Layered delete, usage and restore of every master table (ADR-026 decision 5, doc 04 §8.2)

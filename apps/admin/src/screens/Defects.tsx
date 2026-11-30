@@ -18,6 +18,7 @@ const TABS = [
   { id: 'ctq', label: 'CTQ' },
   { id: 'map', label: 'Map' },
   { id: 'legacy', label: 'Legacy Map' },
+  { id: 'soiling', label: 'Area Soiling' },
   { id: 'import', label: 'Import' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
@@ -82,7 +83,7 @@ export function Defects() {
     const columns: Column<CatalogueRow>[] = [
       {
         key: 'code',
-        header: entity === 'defects' ? 'Kode FTW' : 'Kode',
+        header: entity === 'defects' ? 'Kode FTW' : entity === 'soiling-map' ? 'No' : 'Kode',
         mono: true,
         cell: (r) => r.id,
       },
@@ -177,6 +178,8 @@ export function Defects() {
     id: string | number | boolean | null | undefined,
   ) => rows.find((r) => r.id === id)?.name ?? String(id ?? '-');
   const dataState = tab === 'legacy' ? legacy : tab === 'defects' ? defects : map;
+  // ADR-027: the soiling areas and which of them a sub-area and CTQ offer come with the area map.
+  const soilingAreas = currentMap.soilingAreas ?? [];
 
   return (
     <Pane label="Defect & area map">
@@ -351,6 +354,40 @@ export function Defects() {
                   ],
                 )
               : null}
+            {tab === 'soiling' ? (
+              <>
+                {table(
+                  'soiling-areas',
+                  'Area soiling',
+                  soilingAreas.map((r) => ({ ...r })),
+                  [text('name', 'Nama'), text('sort', 'Urutan')],
+                )}
+                {table(
+                  'soiling-map',
+                  'Peta soiling',
+                  (currentMap.soilingMap ?? []).map((r) => ({ ...r, id: String(r.id) })),
+                  [
+                    {
+                      key: 'sub',
+                      header: 'Sub-area',
+                      cell: (r) =>
+                        `${String(r.subAreaId)} ${byId(currentMap.subAreas, r.subAreaId)}`,
+                    },
+                    {
+                      key: 'ctq',
+                      header: 'CTQ',
+                      cell: (r) => `${String(r.familyId)} ${byId(currentMap.families, r.familyId)}`,
+                    },
+                    {
+                      key: 'soiling',
+                      header: 'Area soiling',
+                      cell: (r) => byId(soilingAreas, r.soilingAreaId),
+                    },
+                    text('sort', 'Urutan'),
+                  ],
+                )}
+              </>
+            ) : null}
           </>
         )}
       </div>
@@ -359,6 +396,7 @@ export function Defects() {
           {...editing}
           map={currentMap}
           defects={allDefects}
+          soilingAreas={soilingAreas}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);

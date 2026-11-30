@@ -1,4 +1,4 @@
-﻿import { expect, sendSubmission, signIn, test } from './fixtures';
+﻿import { expect, sendSubmission, signIn, tabletMasterData, test } from './fixtures';
 
 test('Super Admin edits description, deletes unused CTQ, archives a used defect and restores it inactive', async ({
   page,
@@ -126,4 +126,69 @@ test('Super Admin can choose a role at creation and change another admin role', 
   await expect(
     page.getByRole('button', { name: `Ubah peran ${account.username}`, exact: true }),
   ).toHaveCount(0);
+});
+
+test('Super Admin adds a soiling area to 500 ASSEMBLING / 51.5 and it reaches /master-data (ADR-027)', async ({
+  page,
+  account,
+  sql,
+}) => {
+  await sql("UPDATE admins SET role = 'super_admin' WHERE id = $1", [account.id]);
+  // The e2e database holds the old catalogue; the area, its implicit sub-area and the CTQ of over cement come here.
+  await sql(
+    "INSERT INTO areas (id, name, sort) VALUES ('500', 'ASSEMBLING', 50) ON CONFLICT DO NOTHING",
+  );
+  await sql(
+    "INSERT INTO sub_areas (id, area_id, name, sort) VALUES ('500', '500', 'ASSEMBLING', 50) ON CONFLICT DO NOTHING",
+  );
+  await sql(
+    "INSERT INTO families (id, name) VALUES ('51.5', 'Over Cementing / Priming / Buffing') ON CONFLICT DO NOTHING",
+  );
+  // A code and a name of this test only: tests run in parallel on one database.
+  const code = `S${String(100 + (account.id % 900))}`;
+  const name = `E2E SOLE EDGE ${code}`;
+
+  await signIn(page, account);
+  await page.goto('/admin/defects');
+  await page.getByRole('tab', { name: 'Area Soiling' }).click();
+  await page.getByRole('button', { name: 'Tambah Area soiling', exact: true }).click();
+  let dialog = page.getByRole('dialog', { name: 'Tambah Area soiling' });
+  await dialog.getByLabel('Kode', { exact: true }).fill(code);
+  await dialog.getByLabel('Nama (huruf kapital)').fill(name);
+  await dialog.getByLabel('Urutan').fill('1');
+  await dialog.getByRole('button', { name: 'SIMPAN' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Area soiling' })).toContainText(name);
+
+  await page.getByRole('button', { name: 'Tambah Peta soiling', exact: true }).click();
+  dialog = page.getByRole('dialog', { name: 'Tambah Peta soiling' });
+  await dialog.getByLabel('Sub-area').selectOption('500');
+  await dialog.getByLabel('CTQ').selectOption('51.5');
+  await dialog.getByLabel('Area soiling').selectOption(code);
+  await dialog.getByLabel('Urutan').fill('1');
+  await dialog.getByRole('button', { name: 'SIMPAN' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(
+    page.getByRole('region', { name: 'Peta soiling' }).getByRole('row').filter({ hasText: name }),
+  ).toContainText('500 ASSEMBLING');
+
+  const master = await tabletMasterData(sql);
+  expect(master.soilingAreas).toContainEqual({ id: code, name, order: 1 });
+  expect(master.soilingMap).toContainEqual({
+    subAreaId: '500',
+    familyId: '51.5',
+    soilingAreaId: code,
+    order: 1,
+  });
+});
+
+test('ordinary admins see the Area Soiling tab without editing controls', async ({
+  page,
+  account,
+}) => {
+  await signIn(page, account);
+  await page.goto('/admin/defects');
+  await page.getByRole('tab', { name: 'Area Soiling' }).click();
+  await expect(page.getByRole('heading', { name: 'Peta soiling' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(Hapus|Pulihkan|Ubah|Tambah) / })).toHaveCount(0);
 });

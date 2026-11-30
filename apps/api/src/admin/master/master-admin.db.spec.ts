@@ -66,6 +66,8 @@ async function masterData() {
       factories: { factory: string; cells: string[] }[];
       defects: { id: string }[];
       map: { mapId: string; defectId: string }[];
+      soilingAreas: { id: string; name: string; order: number }[];
+      soilingMap: { subAreaId: string; familyId: string; soilingAreaId: string; order: number }[];
     },
   };
 }
@@ -850,5 +852,207 @@ describe('T10.5a Super Admin catalogue and layered delete', () => {
       bodyOf<{ po: string }[]>(await admin().get('/v1/admin/pos?q=0902028839&archived=true')),
     ).toHaveLength(1);
     expect((await admin().post('/v1/admin/pos/0902028839/restore')).status).toBe(200);
+  });
+});
+
+describe('soiling areas and the soiling map (A5 tab Area Soiling, ADR-027)', () => {
+  const elevate = () =>
+    testDb.client.query("UPDATE admins SET role = 'super_admin' WHERE username = 'qip.digital'");
+  afterEach(async () => {
+    await testDb.client.query("UPDATE admins SET role = 'admin' WHERE username = 'qip.digital'");
+  });
+  const remove = (entity: string, id: string | number) =>
+    request(app.getHttpServer())
+      .delete(`/v1/admin/${entity}/${id}`)
+      .set('Cookie', cookie)
+      .set('X-Forwarded-For', ip)
+      .set(XRW);
+  /** A sub-area and CTQ classification of a stored map row, for the soiling map. */
+  const placement = async () =>
+    (
+      await testDb.client.query<{ area_id: string; sub_area_id: string; family_id: string }>(
+        "SELECT area_id, sub_area_id, family_id FROM area_map WHERE defect_id = 'D049' LIMIT 1",
+      )
+    ).rows[0]!;
+
+  it('lets an admin read but not change them', async () => {
+    const version = await masterVersion();
+    const list = await admin().get('/v1/admin/soiling-areas');
+    expectMatchesSpec(list, 'get', '/admin/soiling-areas');
+    expect(list.status).toBe(200);
+    expectMatchesSpec(await admin().get('/v1/admin/soiling-map'), 'get', '/admin/soiling-map');
+    expectProblem(
+      await admin().post('/v1/admin/soiling-areas').send({ id: 'S90', name: 'DENIED', sort: 1 }),
+      403,
+      'FORBIDDEN',
+    );
+    expectProblem(
+      await admin().patch('/v1/admin/soiling-map/1').send({ active: false }),
+      403,
+      'FORBIDDEN',
+    );
+    expect(await masterVersion()).toBe(version);
+  });
+
+  it('adds, edits and maps a soiling area; the tablet gets it; checks and duplicates are refused', async () => {
+    await elevate();
+    const at = await placement();
+    const version = await masterVersion();
+    const created = await admin()
+      .post('/v1/admin/soiling-areas')
+      .send({ id: 'S91', name: 'E2E TOE', sort: 5 });
+    expectMatchesSpec(created, 'post', '/admin/soiling-areas');
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ id: 'S91', name: 'E2E TOE', sort: 5, active: true });
+    const renamed = await admin()
+      .patch('/v1/admin/soiling-areas/S91')
+      .send({ name: 'E2E TOE CAP' });
+    expectMatchesSpec(renamed, 'patch', '/admin/soiling-areas/{id}');
+    expect(bodyOf<{ name: string }>(renamed).name).toBe('E2E TOE CAP');
+
+    const row = await admin().post('/v1/admin/soiling-map').send({
+      subAreaId: at.sub_area_id,
+      familyId: at.family_id,
+      soilingAreaId: 'S91',
+      sort: 1,
+    });
+    expectMatchesSpec(row, 'post', '/admin/soiling-map');
+    expect(row.status).toBe(201);
+    const rowId = bodyOf<{ id: number }>(row).id;
+    expect(typeof rowId).toBe('number');
+    const resorted = await admin().patch(`/v1/admin/soiling-map/${rowId}`).send({ sort: 2 });
+    expectMatchesSpec(resorted, 'patch', '/admin/soiling-map/{id}');
+    expect(bodyOf<{ sort: number }>(resorted).sort).toBe(2);
+    expect(await masterVersion()).toBe(version + 4);
+    expect((await auditRows('soiling_areas', 'S91')).map((a) => a.action)).toEqual([
+      'create',
+      'update',
+    ]);
+    expect((await auditRows('soiling_area_map', String(rowId))).map((a) => a.action)).toEqual([
+      'create',
+      'update',
+    ]);
+
+    let master = (await masterData()).body;
+    expect(master.soilingAreas).toContainEqual({ id: 'S91', name: 'E2E TOE CAP', order: 5 });
+    expect(master.soilingMap).toContainEqual({
+      subAreaId: at.sub_area_id,
+      familyId: at.family_id,
+      soilingAreaId: 'S91',
+      order: 2,
+    });
+    // Deactivated, the row leaves the tablet.
+    await admin().patch(`/v1/admin/soiling-map/${rowId}`).send({ active: false });
+    master = (await masterData()).body;
+    expect(master.soilingMap.some((m) => m.soilingAreaId === 'S91')).toBe(false);
+
+    expectProblem(
+      await admin().post('/v1/admin/soiling-areas').send({ id: 'S91', name: 'OTHER', sort: 1 }),
+      409,
+      'CONFLICT',
+    );
+    expectProblem(
+      await admin().post('/v1/admin/soiling-map').send({
+        subAreaId: at.sub_area_id,
+        familyId: at.family_id,
+        soilingAreaId: 'S91',
+        sort: 3,
+      }),
+      409,
+      'CONFLICT',
+    );
+    expectProblem(
+      await admin().post('/v1/admin/soiling-areas').send({ id: 'S92', name: 'Toe cap', sort: 1 }),
+      422,
+      'VALIDATION_FAILED',
+    );
+    expectProblem(
+      await admin().post('/v1/admin/soiling-areas').send({ id: 'X92', name: 'TOE', sort: 1 }),
+      422,
+      'VALIDATION_FAILED',
+    );
+    expectProblem(
+      await admin().post('/v1/admin/soiling-map').send({
+        subAreaId: '999',
+        familyId: at.family_id,
+        soilingAreaId: 'S91',
+        sort: 1,
+      }),
+      422,
+      'VALIDATION_FAILED',
+    );
+    expectProblem(
+      await admin().patch('/v1/admin/soiling-map/999999').send({ sort: 1 }),
+      404,
+      'NOT_FOUND',
+    );
+    expectProblem(
+      await admin().patch('/v1/admin/soiling-map/abc').send({ sort: 1 }),
+      404,
+      'NOT_FOUND',
+    );
+  });
+
+  it('deletes an unused soiling area, archives a used one and its map row, and restores them inactive', async () => {
+    await elevate();
+    const at = await placement();
+    await admin().post('/v1/admin/soiling-areas').send({ id: 'S93', name: 'E2E UNUSED', sort: 1 });
+    const unusedUsage = await admin().get('/v1/admin/soiling-areas/S93/usage');
+    expectMatchesSpec(unusedUsage, 'get', '/admin/{entity}/{id}/usage');
+    expect(unusedUsage.body).toMatchObject({ inUse: false, action: 'delete' });
+    expect((await remove('soiling-areas', 'S93')).body).toMatchObject({ action: 'deleted' });
+    expect(
+      (await testDb.client.query("SELECT 1 FROM soiling_areas WHERE id = 'S93'")).rows,
+    ).toEqual([]);
+
+    await admin().post('/v1/admin/soiling-areas').send({ id: 'S94', name: 'E2E USED', sort: 1 });
+    const row = bodyOf<{ id: number }>(
+      await admin().post('/v1/admin/soiling-map').send({
+        subAreaId: at.sub_area_id,
+        familyId: at.family_id,
+        soilingAreaId: 'S94',
+        sort: 1,
+      }),
+    );
+    const submission = await insertSubmission(
+      testDb.client,
+      submissionRow({ device_id: tablet.id, partial_no: null, partial_qty: null }),
+    );
+    await testDb.client.query(
+      `INSERT INTO submission_findings
+      (submission_id, inspection_type, area_id, sub_area_id, family_id, defect_id, defect_name, severity, qty,
+       first_recorded_at, soiling_area_id, soiling_area_name)
+      VALUES ($1, 'REWORK', $2, $3, $4, 'D049', 'Stored defect name', 'MINOR', 1, '2026-10-16T17:30:00Z',
+              'S94', 'E2E USED')`,
+      [submission, at.area_id, at.sub_area_id, at.family_id],
+    );
+    expectProblem(
+      await admin().patch('/v1/admin/soiling-areas/S94').send({ id: 'S95' }),
+      409,
+      'IN_USE',
+    );
+    const mapRemoved = await remove('soiling-map', row.id);
+    expect(mapRemoved.body).toMatchObject({ action: 'archived', usage: { submissions: 1 } });
+    const areaRemoved = await remove('soiling-areas', 'S94');
+    expect(areaRemoved.body).toMatchObject({ action: 'archived' });
+    expect(
+      bodyOf<{ id: string }[]>(await admin().get('/v1/admin/soiling-areas')).some(
+        (a) => a.id === 'S94',
+      ),
+    ).toBe(false);
+    expect(
+      bodyOf<{ id: string; archivedAt: string | null }[]>(
+        await admin().get('/v1/admin/soiling-areas?archived=true'),
+      ).find((a) => a.id === 'S94')?.archivedAt,
+    ).toEqual(expect.any(String));
+    expect((await admin().post('/v1/admin/soiling-areas/S94/restore')).status).toBe(200);
+    expect((await admin().post(`/v1/admin/soiling-map/${row.id}/restore`)).status).toBe(200);
+    expect(
+      (
+        await testDb.client.query<{ active: boolean; archived_at: Date | null }>(
+          "SELECT active, archived_at FROM soiling_areas WHERE id = 'S94'",
+        )
+      ).rows[0],
+    ).toEqual({ active: false, archived_at: null });
   });
 });

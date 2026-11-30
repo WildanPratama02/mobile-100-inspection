@@ -35,6 +35,8 @@ import {
   type AdminPo,
   type AdminPsiUser,
   type AdminRows,
+  type AdminSoilingArea,
+  type AdminSoilingMapRow,
   type AdminSubArea,
   type AdminTable,
   type Archived,
@@ -92,6 +94,11 @@ const areaCode = z.string().regex(/^[0-9]{3,4}$/, 'Kode area 3 atau 4 angka.');
 const ctqCode = z.string().regex(/^[0-9]{2}\.[0-9]{1,2}$/, 'Kode CTQ seperti 51.6.');
 const ftwCode = z.string().regex(/^[0-9]{3,4}(\.[0-9]{2})?$/, 'Kode FTW seperti 320.04.');
 const legacyId = z.string().regex(/^D[0-9]{3}$/, 'Kode lama seperti D001.');
+/** ADR-027: a soiling area code and its name, in upper case as the owner's list (doc 02 §3.7). */
+const soilingCode = z.string().regex(/^S[0-9]{2,3}$/, 'Kode area soiling seperti S01.');
+const soilingName = label(60).refine((s) => s === s.toUpperCase(), {
+  message: 'Nama area soiling ditulis huruf kapital.',
+});
 const anyDefectId = z.string().regex(/^(D[0-9]{3}|[0-9]{3,4}(\.[0-9]{2})?)$/);
 const anyAreaId = z.string().regex(/^(A[0-9]{2}|[0-9]{3,4})$/);
 const anySubAreaId = z.string().regex(/^(SA[0-9]{2}[A-Z]?|[0-9]{3,4})$/);
@@ -179,6 +186,22 @@ const schemas = {
   }),
   legacyCreate: z.strictObject({ legacyDefectId: legacyId, defectId: ftwCode }),
   legacyPatch: patch({ legacyDefectId: legacyId, defectId: ftwCode }),
+  // ADR-027 soiling areas, Super Admin.
+  soilingAreaCreate: z.strictObject({ id: soilingCode, name: soilingName, sort }),
+  soilingAreaPatch: patch({ id: soilingCode, name: soilingName, sort, active: z.boolean() }),
+  soilingMapCreate: z.strictObject({
+    subAreaId: anySubAreaId,
+    familyId: anyFamilyId,
+    soilingAreaId: soilingCode,
+    sort,
+  }),
+  soilingMapPatch: patch({
+    subAreaId: anySubAreaId,
+    familyId: anyFamilyId,
+    soilingAreaId: soilingCode,
+    sort,
+    active: z.boolean(),
+  }),
 };
 
 /** `detail` of a `409 CONFLICT`, per table (doc 05 §20.4). */
@@ -368,6 +391,8 @@ export class MasterAdminService {
       subAreas: notArchived(map.subAreas, include),
       families: notArchived(map.families, include),
       rows: notArchived(map.rows, include),
+      soilingAreas: notArchived(map.soilingAreas, include),
+      soilingMap: notArchived(map.soilingMap, include),
     };
   }
 
@@ -448,6 +473,50 @@ export class MasterAdminService {
       undefined,
       undefined,
       newKey,
+    );
+  }
+
+  // Soiling areas and the soiling map (A5 tab Area Soiling, ADR-027): an admin views them, a Super Admin edits.
+
+  async soilingAreas(query: unknown = {}): Promise<AdminSoilingArea[]> {
+    const include = archivedOf(parse(schemas.listQuery, query));
+    return notArchived(await this.db.run(() => this.repo.soilingAreas()), include);
+  }
+
+  createSoilingArea(admin: AdminPrincipal, body: unknown): Promise<AdminSoilingArea> {
+    return this.create(admin, 'soiling_areas', {
+      ...parse(schemas.soilingAreaCreate, body),
+      active: true,
+    });
+  }
+
+  updateSoilingArea(admin: AdminPrincipal, key: string, body: unknown): Promise<AdminSoilingArea> {
+    const { id: newKey, ...changes } = parse(schemas.soilingAreaPatch, body);
+    return this.update(admin, 'soiling_areas', key, changes, undefined, undefined, newKey);
+  }
+
+  async soilingMap(query: unknown = {}): Promise<AdminSoilingMapRow[]> {
+    const include = archivedOf(parse(schemas.listQuery, query));
+    return notArchived(await this.db.run(() => this.repo.soilingMap()), include);
+  }
+
+  createSoilingMapRow(admin: AdminPrincipal, body: unknown): Promise<AdminSoilingMapRow> {
+    return this.create(admin, 'soiling_area_map', {
+      ...parse(schemas.soilingMapCreate, body),
+      active: true,
+    });
+  }
+
+  updateSoilingMapRow(
+    admin: AdminPrincipal,
+    key: string,
+    body: unknown,
+  ): Promise<AdminSoilingMapRow> {
+    return this.update(
+      admin,
+      'soiling_area_map',
+      intKey(key),
+      parse(schemas.soilingMapPatch, body),
     );
   }
 
@@ -672,7 +741,12 @@ function entityOf(entity: string): MasterEntity {
 
 /** The key of a row from the path: a number for the tables with a generated key. */
 function keyOf(entity: MasterEntity, key: string): string | number {
-  return entity === 'psi-users' || entity === 'factories' || entity === 'cells' ? intKey(key) : key;
+  return entity === 'psi-users' ||
+    entity === 'factories' ||
+    entity === 'cells' ||
+    entity === 'soiling-map'
+    ? intKey(key)
+    : key;
 }
 
 /** A numeric id from the path; anything else names no row. */

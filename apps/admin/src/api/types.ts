@@ -55,7 +55,25 @@ export type MasterEntity =
   | 'ctq'
   | 'defects'
   | 'area-map'
-  | 'legacy-map';
+  | 'legacy-map'
+  | 'soiling-areas'
+  | 'soiling-map';
+/** A soiling area (ADR-027, doc 02 §3.7). */
+export interface AdminSoilingArea extends Archived {
+  id: string;
+  name: string;
+  sort: number;
+  active: boolean;
+}
+/** A soiling area offered for a sub-area and CTQ classification (ADR-027). */
+export interface AdminSoilingMapRow extends Archived {
+  id: number;
+  subAreaId: string;
+  familyId: string;
+  soilingAreaId: string;
+  sort: number;
+  active: boolean;
+}
 export interface AdminLegacyRow {
   legacyDefectId: string;
   defectId: string;
@@ -130,6 +148,9 @@ export interface AdminAreaMap {
   })[];
   families: (Archived & { id: string; name: string; active: boolean })[];
   rows: AdminMapRow[];
+  /** ADR-027: with the area map, so A5 and the correction form need no extra request. */
+  soilingAreas?: AdminSoilingArea[];
+  soilingMap?: AdminSoilingMapRow[];
 }
 
 export interface ImportReport {
@@ -189,6 +210,9 @@ export interface AdminFinding {
   classification: Classification | null;
   qty: number;
   firstRecordedAt: string;
+  /** ADR-027: the soiling area of a contamination or over-cement finding; `null` (or absent before 2.6) without. */
+  soilingAreaId?: string | null;
+  soilingAreaName?: string | null;
 }
 
 export interface AdminSubmissionDetail extends AdminSubmissionSummary {

@@ -497,7 +497,9 @@ As built: the source of the list is `reference/mapping/soiling-areas.csv` (18 so
 
 ### T11.4 Admin app
 A5 tab Area Soiling (Super Admin: add, edit, delete, archive, restore); soiling column in the submission detail.
-- [ ] Playwright: a Super Admin adds a soiling area to 500 ASSEMBLING / 51.5 and it reaches `/master-data`.
+- [x] Playwright: a Super Admin adds a soiling area to 500 ASSEMBLING / 51.5 and it reaches `/master-data`.
+
+As built: `GET/POST/PATCH /admin/soiling-areas` and `/admin/soiling-map` (a map row is named by its number); delete, archive and restore use the routes of every master table. `GET /admin/area-map` also returns `soilingAreas` and `soilingMap`: the correction form already loads six lists and two more requests per load ran into the admin budget of 60 a minute (doc 03 §5.6) in the two-admin correction test. The tab Area Soiling shows two tables, Area soiling (code, name, sort, Aktif) and Peta soiling (number, sub-area, CTQ, soiling area, sort, Aktif), with search, Arsip and the Super Admin controls; an admin sees them read-only. The submission detail has the column "Area soiling" ("–" without one) and the history names the soiling area of an added, removed or changed finding. Correction form (A1c, owner's decision of 30 Nov 2026, option a): a finding read from the submission keeps its soiling area, so one defect at two soiling areas is no duplicate; a finding whose sub-area and CTQ offer soiling areas shows the select "Area soiling" with the active ones (and its own value), empty allowed as in the API; changing area, sub-area or defect clears it.
 
 ### T11.5 Tablet
 S6b soiling modal, history and ALL DEFECT rows per soiling area, exports.
