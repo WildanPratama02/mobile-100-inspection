@@ -161,6 +161,7 @@ function main() {
   copy('reference/mapping', 'reference/mapping');
   copy('docs/phase5-recovery-runbook.md', 'docs/phase5-recovery-runbook.md');
   copy('docs/phase10-release-preparation.md', 'docs/phase10-release-preparation.md');
+  copy('docs/phase11-release-preparation.md', 'docs/phase11-release-preparation.md');
   if (linux) copy('docs/deploy-centos-nginx.md', 'docs/deploy-centos-nginx.md');
   for (const file of linux ? DEPLOY_FILES_LINUX : DEPLOY_FILES)
     copy(join('deploy', file), join('deploy', file));

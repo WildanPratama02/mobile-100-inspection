@@ -24,6 +24,15 @@ This file lists every planning document for PSI Inspection Report, what each one
 | 07 | [Decision Log (ADRs)](07-decision-log.md) | Why each architectural choice was made, and what it costs | Done (ADR-001 to ADR-024; 024 Accepted 19 Nov 2026, admin corrections as revisions; 023 Accepted 10 Nov 2026, NO DEFECT total with the number pad and photo from the gallery; 022 Accepted 30 Oct 2026, all defects/photos, rework approval and exports; decision 4 amended: no backfill; decision 6 amended: a not-valid REWORK AND APPROVED stays tappable at 0 rework; 018 Accepted, supersedes 001, 002, 007, 011, 012, 017; 019 Accepted 27 Oct 2026, supersedes 008; 020 approved in principle 29 Oct 2026, amends 018's PostgreSQL version; 021 Accepted 29 Oct 2026, PSI lv.2 counts with NO DEFECT again, data per factory and cell, amends 019) |
 | 08 | [Implementation Plan and Task Breakdown](08-implementation-plan.md) | Phases, ordered tasks with acceptance checks; the repo `CLAUDE.md` and `.claude/rules/` live in the starter kit | Draft v0.6 (27 Oct 2026; Phase 8 for ADR-023 added 10 Nov 2026; Phase 9 for ADR-024 added 19 Nov 2026; Phase 5 for ADR-019 added; Phases 2, 3, 3b rewritten for PostgreSQL and the admin app) |
 
+### Release runbooks (operator, Bahasa Indonesia)
+
+| Document | Use |
+|---|---|
+| [`deploy-centos-nginx.md`](deploy-centos-nginx.md) | Linux server install, upgrade, backup (ADR-025) |
+| [`phase5-recovery-runbook.md`](phase5-recovery-runbook.md) | Restore and recovery |
+| [`phase10-release-preparation.md`](phase10-release-preparation.md) | Phase 10 package (ADR-026); its server part is replaced by the Phase 11 runbook |
+| [`phase11-release-preparation.md`](phase11-release-preparation.md) | One release of Phase 10 + 11 (ADR-026, ADR-027): upgrade, catalogue and soiling import, acceptance checks |
+
 ### Reference material (inputs, not specs)
 
 | Item | Where | Use |
