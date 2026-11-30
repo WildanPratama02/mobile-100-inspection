@@ -621,7 +621,7 @@ describe('soiling areas in the exports (ADR-027, doc 05 §11.3a)', () => {
     expect(report.defects.map((d) => [d.no, d.defectId, d.soilingArea ?? null, d.qty])).toEqual([
       [1, '340.01', 'TOE CAP', 2],
       [2, '340.01', 'VAMP', 1],
-      [3, '340.01', 'COLLAR OUT', 1],
+      [3, '340.01', 'COLLAR', 1],
       [4, '320.01', null, 3],
     ]);
     expect(exportDefectText(report.defects[0]!).split('\n')[0]).toBe(

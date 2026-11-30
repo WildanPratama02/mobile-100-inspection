@@ -666,7 +666,7 @@ describe('S6b soiling area modal (ADR-027, doc 05 §11.3a)', () => {
       within(within(modal).getByRole('group', { name: 'Area soiling' }))
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['TOE CAP', 'VAMP', 'COLLAR OUT']);
+    ).toEqual(['TOE CAP', 'VAMP', 'COLLAR']);
     // Nothing is recorded until a soiling area is chosen.
     expect(session().active?.defects).toHaveLength(0);
     fireEvent.click(within(modal).getByRole('button', { name: 'TOE CAP' }));

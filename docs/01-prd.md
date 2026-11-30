@@ -225,7 +225,7 @@ The defect screen has REWORK and B-GRADE buttons (and NO DEFECT for PSI lv.2, AD
 
 7. **Soiling area** (ADR-027): tapping a contamination or over-cement defect (CTQ 51.4 / 51.5) whose sub-area has a soiling list opens a modal of soiling areas (for example TOE CAP, VAMP, HEEL for UPPER APPEARANCE). The PSI must choose one; BATAL records nothing. The same defect on two soiling areas is two findings. A defect without a soiling list is recorded at once.
 
-- AC-07.5 The soiling areas offered depend on the sub-area and the CTQ: "contamination only" areas (for example COLLAR OUT, CAPSOLE) are not offered for over cement.
+- AC-07.5 The soiling areas offered depend on the sub-area and the CTQ. Upper contamination includes COLLAR, QUARTER, OVERLAY and MUDGUARD. Bottom contamination and over cement both offer MIDSOLE and OUTSOLE.
 - AC-07.6 The history, ALL DEFECT and both exports show the soiling area next to the defect; the defect keeps one photo for all its soiling areas.
 - AC-07.7 A tablet of an older version, or a session recorded before a soiling list existed, still submits its findings without a soiling area.
 

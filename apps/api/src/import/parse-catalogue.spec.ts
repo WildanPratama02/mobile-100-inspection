@@ -109,7 +109,7 @@ const withCell = (
 };
 
 describe('the CTQ catalogue workbook (reference/mapping/defect-mapping-ctq.xlsx, ADR-026)', () => {
-  it('holds 10 areas, 6 + 9 implicit sub-areas, 34 CTQ, 109 defects, 98 legacy rows and 18 soiling areas, without problems', async () => {
+  it('holds 10 areas, 6 + 9 implicit sub-areas, 34 CTQ, 109 defects, 98 legacy rows and 19 soiling areas, without problems', async () => {
     const sheets = await readCatalogue(
       join(mappingDir, 'defect-mapping-ctq.xlsx'),
       CATALOGUE_COLUMNS,
@@ -130,8 +130,8 @@ describe('the CTQ catalogue workbook (reference/mapping/defect-mapping-ctq.xlsx,
       defects: 109,
       withoutCategory: 3,
       legacyRows: 98,
-      soilingAreas: 18,
-      soilingMapRows: 28,
+      soilingAreas: 19,
+      soilingMapRows: 29,
     });
     expect(parsed.areas.map((a) => `${a.id} ${a.name}`)).toEqual([
       '100 PACKING AND LABELING',
@@ -178,7 +178,7 @@ describe('the CTQ catalogue workbook (reference/mapping/defect-mapping-ctq.xlsx,
     });
     expect(parsed.legacy).toContainEqual({ legacyDefectId: 'D026', defectId: '1400' });
     expect(parsed.legacy).toContainEqual({ legacyDefectId: 'D098', defectId: '340.11' });
-    // ADR-027 decision 2: the owner's list, names in upper case.
+    // The catalogue's current soiling list, with upper-case names.
     expect(parsed.soiling?.areas.map((a) => `${a.id} ${a.name}`)).toEqual([
       'S01 COLLAR LINING',
       'S02 QUARTER LINING',
@@ -189,15 +189,16 @@ describe('the CTQ catalogue workbook (reference/mapping/defect-mapping-ctq.xlsx,
       'S07 EYESTAY',
       'S08 3 STRIPE',
       'S09 TONGUE',
-      'S10 COLLAR OUT',
+      'S10 COLLAR',
       'S11 HEEL',
-      'S12 QUARTER OUT',
+      'S12 QUARTER',
       'S13 LACE',
       'S14 SIDE WALL',
       'S15 ARIANCE STITCHING',
-      'S16 IP',
-      'S17 RUBBER',
-      'S18 CAPSOLE',
+      'S19 OVERLAY',
+      'S20 MUDGUARD',
+      'S21 MIDSOLE',
+      'S22 OUTSOLE',
     ]);
     const offered = (subAreaId: string, familyId: string) =>
       parsed.soiling?.map
@@ -215,12 +216,14 @@ describe('the CTQ catalogue workbook (reference/mapping/defect-mapping-ctq.xlsx,
       'S11',
       'S12',
       'S13',
+      'S19',
+      'S20',
     ]);
-    // Contamination only: COLLAR OUT, QUARTER OUT and LACE are not offered for over cement.
+    // Upper over cement keeps its six mapped areas.
     expect(offered('340', '51.5')).toEqual(['S05', 'S06', 'S07', 'S08', 'S09', 'S11']);
     expect(offered('350', '51.4')).toEqual(['S13']);
-    expect(offered('400', '51.4')).toEqual(['S14', 'S15', 'S16', 'S17', 'S18']);
-    expect(offered('400', '51.5')).toEqual(['S14', 'S16', 'S17']);
+    expect(offered('400', '51.4')).toEqual(['S14', 'S15', 'S21', 'S22']);
+    expect(offered('400', '51.5')).toEqual(['S14', 'S21', 'S22']);
     // No list: these defects are recorded without a soiling area.
     expect(offered('500', '51.5')).toEqual([]);
     expect(offered('1300', '51.4')).toEqual([]);
