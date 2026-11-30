@@ -89,3 +89,53 @@ export const catalogueData: MappingData = {
   ],
 };
 export const catalogue = createMappingIndex(catalogueData);
+
+/** ADR-027: the catalogue plus UPPER APPEARANCE with contamination and over cement and their soiling areas. */
+export const soilingCatalogueData: MappingData = {
+  ...catalogueData,
+  areas: catalogueData.areas.map((a) =>
+    a.id === '300'
+      ? { ...a, subAreas: [...a.subAreas, { id: '340', name: 'UPPER APPEARANCE', order: 3 }] }
+      : a,
+  ),
+  families: [
+    ...catalogueData.families,
+    { id: '51.4', name: 'Soiling' },
+    { id: '51.5', name: 'Over Cementing / Priming / Buffing' },
+  ],
+  defects: [
+    ...catalogueData.defects,
+    {
+      id: '340.01',
+      name: 'UPPER APPEARANCE : CONTAMINATION (Stains, printing mark)',
+      description: '<2 dots, <2mm',
+      classification: 'MINOR',
+      familyId: '51.4',
+    },
+    {
+      id: '340.03',
+      name: 'UPPER APPEARANCE : OVER CEMENTING OR PRIMING',
+      description: '<4mm length, <2mm width',
+      classification: 'MINOR',
+      familyId: '51.5',
+    },
+  ],
+  map: [
+    ...catalogueData.map,
+    { areaId: '300', subAreaId: '340', familyId: '51.4', defectId: '340.01' },
+    { areaId: '300', subAreaId: '340', familyId: '51.5', defectId: '340.03' },
+  ],
+  soilingAreas: [
+    { id: 'S05', name: 'TOE CAP', order: 5 },
+    { id: 'S06', name: 'VAMP', order: 6 },
+    { id: 'S10', name: 'COLLAR OUT', order: 10 },
+  ],
+  soilingMap: [
+    { subAreaId: '340', familyId: '51.4', soilingAreaId: 'S05', order: 1 },
+    { subAreaId: '340', familyId: '51.4', soilingAreaId: 'S06', order: 2 },
+    { subAreaId: '340', familyId: '51.4', soilingAreaId: 'S10', order: 3 },
+    { subAreaId: '340', familyId: '51.5', soilingAreaId: 'S05', order: 1 },
+    { subAreaId: '340', familyId: '51.5', soilingAreaId: 'S06', order: 2 },
+  ],
+};
+export const soilingCatalogue = createMappingIndex(soilingCatalogueData);

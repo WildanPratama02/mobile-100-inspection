@@ -160,3 +160,73 @@ test('an old-catalogue session still shows its finding and submits after receivi
     )
     .toBeGreaterThan(0);
 });
+
+test('soiling area modal: two soiling areas are two findings, BATAL records nothing, SUBMIT PO stores both (ADR-027)', async ({
+  page,
+  sql,
+  tablet,
+}) => {
+  await switchCatalogue(page);
+  await start(page);
+  await upper(page).click();
+  await page
+    .getByRole('dialog', { name: 'UPPER', exact: true })
+    .getByRole('button', { name: /340/ })
+    .click();
+  const soiling = page.getByRole('dialog', {
+    name: 'UPPER APPEARANCE : CONTAMINATION (Stains, printing mark)',
+  });
+  const history = page.getByRole('region', { name: 'Riwayat defect' }).getByRole('listitem');
+
+  await row(page, '340.01').click();
+  await expect(soiling).toContainText('Pilih area soiling');
+  // Contamination at UPPER APPEARANCE: nine soiling areas, LACE among them.
+  await expect(
+    soiling.getByRole('group', { name: 'Area soiling' }).getByRole('button'),
+  ).toHaveCount(9);
+  expect(await undersized(page)).toEqual([]);
+  await soiling.getByRole('button', { name: 'TOE CAP', exact: true }).click();
+  await expect(soiling).toBeHidden();
+  await row(page, '340.01').click();
+  await soiling.getByRole('button', { name: 'VAMP', exact: true }).click();
+  await expect(history).toHaveCount(2);
+  await expect(history.nth(0)).toContainText('UPPER › UPPER APPEARANCE · TOE CAP');
+  await expect(history.nth(1)).toContainText('UPPER › UPPER APPEARANCE · VAMP');
+  await expect(row(page, '340.01')).toContainText('2');
+
+  // BATAL records nothing.
+  await row(page, '340.01').click();
+  await soiling.getByRole('button', { name: 'BATAL', exact: true }).click();
+  await expect(soiling).toBeHidden();
+  await expect(history).toHaveCount(2);
+  await expect(row(page, '340.01')).toContainText('2');
+
+  await page.getByRole('button', { name: 'END INSPECTION', exact: true }).click();
+  await bar(page, 'HOME').click();
+  await setQtyInspection(page, 2);
+  const all = page.getByRole('region', { name: 'ALL DEFECT' });
+  await expect(all).toContainText('CONTAMINATION (Stains, printing mark) — TOE CAP');
+  await expect(all).toContainText('CONTAMINATION (Stains, printing mark) — VAMP');
+  await page.getByRole('button', { name: 'SUBMIT PO', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Submit PO', exact: true })
+    .getByRole('button', { name: 'KIRIM', exact: true })
+    .click();
+  await expect
+    .poll(
+      async () =>
+        (
+          await sql<{ soiling_area_id: string; soiling_area_name: string; qty: number }>(
+            `SELECT f.soiling_area_id, f.soiling_area_name, f.qty FROM submissions s
+               JOIN devices d ON d.id = s.device_id
+               JOIN submission_findings f ON f.submission_id = s.id
+              WHERE d.label = $1 AND f.defect_id = '340.01' ORDER BY f.soiling_area_id`,
+            [tablet.label],
+          )
+        ).rows,
+    )
+    .toEqual([
+      { soiling_area_id: 'S05', soiling_area_name: 'TOE CAP', qty: 1 },
+      { soiling_area_id: 'S06', soiling_area_name: 'VAMP', qty: 1 },
+    ]);
+});

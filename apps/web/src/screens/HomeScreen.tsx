@@ -13,6 +13,7 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import {
   allDefects,
+  defectRows,
   countingMode,
   emptySession,
   findings,
@@ -27,7 +28,7 @@ import {
   type CountingMode,
   type DefectId,
   type MappingIndex,
-  type RankedDefect,
+  type DefectRow,
 } from '@m100/shared';
 import { Logo } from '../app/Logo';
 import { areaLabels, useMapping } from '../app/mapping';
@@ -634,9 +635,13 @@ interface AllDefectProps extends PanelProps {
  * missing photos (AC-10.3, BR-04).
  */
 function AllDefect({ po, session, mapping, photos, onTakePhoto, onViewPhoto }: AllDefectProps) {
-  const rows = session ? allDefects(findings(session.state), mapping) : [];
+  const list = session ? findings(session.state) : [];
+  // ADR-027: one row per defect and soiling area; the photo and the missing count stay per defect.
+  const rows = defectRows(list, mapping);
   const attached = session?.photos ?? {};
-  const missing = photos ? missingPhotos(rows, new Set(Object.keys(attached)), 'ALL').length : 0;
+  const missing = photos
+    ? missingPhotos(allDefects(list, mapping), new Set(Object.keys(attached)), 'ALL').length
+    : 0;
   return (
     <>
       <h2 className="home__pane-title">ALL DEFECT</h2>
@@ -647,7 +652,7 @@ function AllDefect({ po, session, mapping, photos, onTakePhoto, onViewPhoto }: A
       ) : (
         <div className="home__dlist" role="list">
           {rows.map((row, i) => (
-            <div key={row.defectId} role="listitem">
+            <div key={`${row.defectId}|${row.soilingAreaId ?? ''}`} role="listitem">
               <DefectItem
                 no={i + 1}
                 row={row}
@@ -672,7 +677,7 @@ function AllDefect({ po, session, mapping, photos, onTakePhoto, onViewPhoto }: A
 
 interface DefectItemProps {
   no: number;
-  row: RankedDefect;
+  row: DefectRow;
   mapping: MappingIndex;
   photos: boolean;
   photo: PhotoRow | undefined;
@@ -690,7 +695,10 @@ function DefectItem({
   onViewPhoto,
 }: DefectItemProps) {
   const src = usePhotoUrl(photo?.blob);
-  const name = mapping.defect(row.defectId)?.name ?? row.defectId;
+  const defectName = mapping.defect(row.defectId)?.name ?? row.defectId;
+  const name = row.soilingAreaId
+    ? `${defectName} — ${mapping.soilingArea(row.soilingAreaId)?.name ?? row.soilingAreaId}`
+    : defectName;
   return (
     <Top5Row
       no={no}

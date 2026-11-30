@@ -1,4 +1,4 @@
-import { catalogue } from '../screens/catalogue-fixture';
+import { catalogue, soilingCatalogue } from '../screens/catalogue-fixture';
 import { exportDefectText } from './report';
 import {
   buildSubmission,
@@ -142,6 +142,12 @@ class Taps {
   }
   undo() {
     return this.push({ type: 'UNDO' });
+  }
+  /** ADR-027: a defect at a soiling area chosen in S6b. */
+  soiled(defectId: DefectId, soilingAreaId: string, times = 1) {
+    const entry = this.index.map.find((e) => e.defectId === defectId)!;
+    for (let i = 0; i < times; i++) this.push({ type: 'DEFECT', ...entry, soilingAreaId });
+    return this;
   }
   /** A defect in its first mapped area, or in `areaId` when given. */
   defect(defectId: DefectId, times = 1, areaId?: string) {
@@ -597,4 +603,35 @@ it('exports FTW identity, description and CTQ from a sealed catalogue submission
   });
   expect(exportDefectText(row)).toContain('320.01 WRONG STITCH LENGTH');
   expect(exportDefectText(row)).toContain('not 9-10 stitches/inch');
+});
+
+describe('soiling areas in the exports (ADR-027, doc 05 §11.3a)', () => {
+  it('lists one row per defect and soiling area; the defect keeps one photo, numbered by its first row', () => {
+    const taps = new Taps('TAPPED', soilingCatalogue)
+      .rework()
+      .defect('320.01', 3)
+      .soiled('340.01', 'S06')
+      .soiled('340.01', 'S05', 2)
+      .soiled('340.01', 'S10')
+      .end()
+      .noDefect(10)
+      .photo('320.01')
+      .photo('340.01');
+    const report = exportReport(input(taps, { mapping: soilingCatalogue }));
+    expect(report.defects.map((d) => [d.no, d.defectId, d.soilingArea ?? null, d.qty])).toEqual([
+      [1, '340.01', 'TOE CAP', 2],
+      [2, '340.01', 'VAMP', 1],
+      [3, '340.01', 'COLLAR OUT', 1],
+      [4, '320.01', null, 3],
+    ]);
+    expect(exportDefectText(report.defects[0]!).split('\n')[0]).toBe(
+      '340.01 UPPER APPEARANCE : CONTAMINATION (Stains, printing mark) — TOE CAP',
+    );
+    expect(exportDefectText(report.defects[3]!).split('\n')[0]).toBe('320.01 WRONG STITCH LENGTH');
+    expect(report.photos.map((p) => [p.defectId, p.no])).toEqual([
+      ['340.01', 1],
+      ['320.01', 4],
+    ]);
+    expect(report.missingPhotos).toEqual([]);
+  });
 });

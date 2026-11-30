@@ -58,6 +58,7 @@ import {
   ftwChoices,
 } from './drilldown';
 import { NoDefectDialog } from './NoDefectDialog';
+import { SoilingDialog } from './SoilingDialog';
 import './screens.css';
 
 const CHIP_TONE = {
@@ -124,6 +125,8 @@ export function DefectScreen({ po }: DefectScreenProps) {
    */
   const noDefectRow = state.mode === 'TAPPED' && !active;
   const [noDefectOpen, setNoDefectOpen] = useState(false);
+  /** S6b (ADR-027): the defect tapped whose soiling area is being chosen. */
+  const [soilingFor, setSoilingFor] = useState<AreaMapEntry | null>(null);
   /** Why END INSPECTION is disabled, while the inspection has no finding yet (doc 05 §15). */
   const endHint = active !== null && defects.length === 0;
 
@@ -136,6 +139,11 @@ export function DefectScreen({ po }: DefectScreenProps) {
     setView({ screen: 'home', defectPath: NO_PATH }).catch(console.error);
   };
   const back = () => {
+    // The back gesture closes S6b first and records nothing (doc 05 §11.3a).
+    if (soilingFor) {
+      setSoilingFor(null);
+      return;
+    }
     const next = up(mapping, path);
     if (next) go(next);
     else home();
@@ -209,14 +217,19 @@ export function DefectScreen({ po }: DefectScreenProps) {
       }
     });
 
-  const record = (entry: AreaMapEntry) => {
+  const save = (entry: AreaMapEntry, soilingAreaId?: string) => {
     setOptionFlash((f) => ({ key: entry.defectId, n: (f?.n ?? 0) + 1 }));
-    run({ type: 'DEFECT', entry }, ({ before }) => {
+    run({ type: 'DEFECT', entry, ...(soilingAreaId ? { soilingAreaId } : {}) }, ({ before }) => {
       vibrate();
       const type = before.active?.type ?? 'REWORK';
-      flashHistory(historyKey({ ...entry, inspectionType: type }));
+      flashHistory(historyKey({ ...entry, inspectionType: type, soilingAreaId }));
       toast(type === 'B-GRADE' ? '+1 Defect dan B-Grade' : '+1 Defect');
     });
+  };
+  /** A defect with soiling areas opens S6b first; any other is recorded at once (doc 05 §11.3a). */
+  const record = (entry: AreaMapEntry) => {
+    if (mapping.soilingAreasOf(entry.subAreaId, entry.familyId).length > 0) setSoilingFor(entry);
+    else save(entry);
   };
 
   // PSI lv.2 counts pairs with taps, up to the partial quantity or Qty Order (ADR-021).
@@ -404,6 +417,20 @@ export function DefectScreen({ po }: DefectScreenProps) {
             <Button onClick={() => go(NO_PATH)}>BATAL</Button>
           </Dialog>
         </Overlay>
+      ) : null}
+      {soilingFor && active ? (
+        <SoilingDialog
+          entry={soilingFor}
+          defect={mapping.defect(soilingFor.defectId)}
+          areas={mapping.soilingAreasOf(soilingFor.subAreaId, soilingFor.familyId)}
+          defects={defects}
+          onChoose={(soilingAreaId) => {
+            const entry = soilingFor;
+            setSoilingFor(null);
+            save(entry, soilingAreaId);
+          }}
+          onClose={() => setSoilingFor(null)}
+        />
       ) : null}
       {noDefectOpen && noDefectRow ? (
         <NoDefectDialog

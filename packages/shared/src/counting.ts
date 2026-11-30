@@ -207,10 +207,22 @@ export function setNoDefect(
  * One finding for the active inspection (AC-06.1). Never refused because of Qty Inspection, even when the
  * finding makes it not valid (ADR-019 decision 6).
  */
-export function recordDefect(state: SessionState, entry: AreaMapEntry): SessionEventPayload | null {
+export function recordDefect(
+  state: SessionState,
+  entry: AreaMapEntry,
+  /** ADR-027: the soiling area chosen in the modal (S6b). */
+  soilingAreaId?: string,
+): SessionEventPayload | null {
   if (!state.active) return null;
   const { areaId, subAreaId, familyId, defectId } = entry;
-  return { type: 'DEFECT', areaId, subAreaId, familyId, defectId };
+  return {
+    type: 'DEFECT',
+    areaId,
+    subAreaId,
+    familyId,
+    defectId,
+    ...(soilingAreaId ? { soilingAreaId } : {}),
+  };
 }
 
 /**
@@ -308,12 +320,13 @@ export function applyEvent(state: SessionState, event: SessionEvent): SessionSta
       };
     case 'DEFECT': {
       if (!active) return state;
-      const { areaId, subAreaId, familyId, defectId } = event;
+      const { areaId, subAreaId, familyId, defectId, soilingAreaId } = event;
       const defect: RecordedDefect = {
         areaId,
         subAreaId,
         familyId,
         defectId,
+        ...(soilingAreaId ? { soilingAreaId } : {}),
         inspectionType: active.type,
         at: event.at,
       };
@@ -670,6 +683,55 @@ export function allDefects(list: readonly Finding[], defects: DefectLookup): Ran
     const defect = defects.defect(id);
     if (!defect) throw new Error(`Unknown defect ${id}`);
     return defect.classification;
+  });
+}
+
+/** One row of ALL DEFECT and of the exports' defect list: a defect, or a defect at one soiling area (ADR-027). */
+export interface DefectRow extends RankedDefect {
+  /** Absent for the findings of the defect without a soiling area. */
+  soilingAreaId?: string;
+  /** The rank of its defect (1 = first); the rows of one defect share it, and its one photo. */
+  defectRank: number;
+  /** The first row of its defect. */
+  first: boolean;
+}
+
+/**
+ * ALL DEFECT and the exports (doc 05 §8.3, §11.3a, owner's decision of 30 Nov 2026): the defects in the order of
+ * `allDefects` (AC-05.1, by defect total), each split into one row per soiling area. The rows of one defect stay
+ * together, by quantity, then the soiling area recorded first. A defect without soiling areas is one row as before.
+ */
+export function defectRows(list: readonly Finding[], defects: DefectLookup): DefectRow[] {
+  const ranked = allDefects(list, defects);
+  const ordered = [...list].sort(
+    (a, b) => Date.parse(a.firstRecordedAt) - Date.parse(b.firstRecordedAt),
+  );
+  return ranked.flatMap((d, i) => {
+    const parts = new Map<string, DefectRow>();
+    for (const f of ordered) {
+      if (f.defectId !== d.defectId) continue;
+      const key = f.soilingAreaId ?? '';
+      const found = parts.get(key);
+      if (found) {
+        found.qty += f.qty;
+        if (!found.areaIds.includes(f.areaId)) found.areaIds.push(f.areaId);
+      } else {
+        parts.set(key, {
+          defectId: d.defectId,
+          classification: d.classification,
+          qty: f.qty,
+          areaIds: [f.areaId],
+          firstRecordedAt: f.firstRecordedAt,
+          ...(f.soilingAreaId ? { soilingAreaId: f.soilingAreaId } : {}),
+          defectRank: i + 1,
+          first: false,
+        });
+      }
+    }
+    // Map order is first-recorded order and the sort is stable, so it settles the tie.
+    const rows = [...parts.values()].sort((a, b) => b.qty - a.qty);
+    if (rows[0]) rows[0].first = true;
+    return rows;
   });
 }
 

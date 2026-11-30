@@ -70,7 +70,8 @@ export type TapCommand =
   | { type: 'SET_QTY_INSPECTION'; qty: number }
   /** SIMPAN in REWORK AND APPROVED (FR-16, both levels); `null` saves it empty. */
   | { type: 'SET_REWORK_APPROVED'; qty: number | null }
-  | { type: 'DEFECT'; entry: AreaMapEntry }
+  /** ADR-027: `soilingAreaId` is the soiling area chosen in S6b. */
+  | { type: 'DEFECT'; entry: AreaMapEntry; soilingAreaId?: string }
   | { type: 'END' }
   | { type: 'UNDO' };
 
@@ -244,7 +245,7 @@ function toPayload(
     case 'SET_REWORK_APPROVED':
       return setReworkApproved(state, command.qty);
     case 'DEFECT':
-      return recordDefect(state, command.entry);
+      return recordDefect(state, command.entry, command.soilingAreaId);
     case 'END':
       return endInspection(state);
     case 'UNDO':

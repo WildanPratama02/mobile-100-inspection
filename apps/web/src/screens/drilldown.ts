@@ -121,17 +121,26 @@ export function countWhere(
 
 /** The history grain (AC-09.2): inspection type + area + sub-area + defect, as `findings` groups them. */
 export function historyKey(
-  f: Pick<Finding, 'inspectionType' | 'areaId' | 'subAreaId' | 'defectId'>,
+  f: Pick<Finding, 'inspectionType' | 'areaId' | 'subAreaId' | 'defectId' | 'soilingAreaId'>,
 ) {
-  return [f.inspectionType, f.areaId, f.subAreaId, f.defectId].join('|');
+  return [f.inspectionType, f.areaId, f.subAreaId, f.defectId, f.soilingAreaId ?? ''].join('|');
 }
 
-/** "Area › Sub-area · Family · TYPE"; the sub-area is left out when the area has only one. */
+/** ADR-027: the name of a soiling area, its code when the document no longer lists it. */
+export function soilingName(mapping: MappingIndex, id: string): string {
+  return mapping.soilingArea(id)?.name ?? id;
+}
+
+/**
+ * "Area › Sub-area · Family · TYPE"; the sub-area is left out when the area has only one. A soiling area follows
+ * the place: "UPPER › UPPER APPEARANCE · TOE CAP · …" (doc 05 §11.3a).
+ */
 export function historyPath(mapping: MappingIndex, f: Finding): string {
   const area = mapping.area(f.areaId)?.name ?? f.areaId;
-  const where = onlySubArea(mapping, f.areaId)
+  const place = onlySubArea(mapping, f.areaId)
     ? area
     : `${area} › ${mapping.subArea(f.subAreaId)?.name ?? f.subAreaId}`;
+  const where = f.soilingAreaId ? `${place} · ${soilingName(mapping, f.soilingAreaId)}` : place;
   return `${where} · ${/^\d/.test(f.familyId) ? 'CTQ ' + f.familyId + ' ' : ''}${mapping.family(f.familyId)?.name ?? f.familyId} · ${f.inspectionType}`;
 }
 

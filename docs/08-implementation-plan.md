@@ -503,8 +503,10 @@ As built: `GET/POST/PATCH /admin/soiling-areas` and `/admin/soiling-map` (a map 
 
 ### T11.5 Tablet
 S6b soiling modal, history and ALL DEFECT rows per soiling area, exports.
-- [ ] Vitest: grouping per defect and soiling area; the photo stays one per defect.
-- [ ] Playwright: tap 340.01, choose TOE CAP, tap again, choose VAMP: two history rows, defect count 2; BATAL records nothing; SUBMIT PO stores both.
+- [x] Vitest: grouping per defect and soiling area; the photo stays one per defect.
+- [x] Playwright: tap 340.01, choose TOE CAP, tap again, choose VAMP: two history rows, defect count 2; BATAL records nothing; SUBMIT PO stores both.
+
+As built: the event `DEFECT` carries an optional `soilingAreaId` (tablet only, no migration; an older session replays and submits without it, AC-07.7). `MappingIndex.soilingAreasOf(subAreaId, familyId)` lists the active soiling areas of the cached `/master-data` in `order` (the bundled mapping has none), `soilingArea(id)` names one, and a name the document no longer has shows its code. S6b is `SoilingDialog`; the back gesture closes it first and records nothing. ALL DEFECT and both exports use the shared `defectRows` (owner's decisions of 30 Nov 2026, option a for both): the defects in the AC-05.1 ranking by defect total, each split into one row per soiling area, the rows of a defect together by quantity, then first recorded; every row of a defect has its photo control, the missing-photo count and the photo rule stay per defect, and an export photo is numbered by its defect's first row. The export line reads "340.01 … CONTAMINATION (Stains, printing mark) — TOE CAP".
 
 ### T11.6 Regression and release
 - [ ] `pnpm test`, `pnpm e2e`, `pnpm typecheck`, `pnpm lint`; `pnpm release`; on the server `upgrade.sh` and the catalogue import with the `Soiling Areas` sheet.

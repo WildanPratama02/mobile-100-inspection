@@ -8,7 +8,16 @@
  * share a name.
  */
 import mappingJson from '../../../reference/mapping/mapping.json';
-import type { Area, AreaMapEntry, Classification, Defect, Family, SubArea } from './domain';
+import type {
+  Area,
+  AreaMapEntry,
+  Classification,
+  Defect,
+  Family,
+  SoilingArea,
+  SoilingMapEntry,
+  SubArea,
+} from './domain';
 
 /** Shape of `reference/mapping/mapping.json`. */
 export interface RawMapping {
@@ -35,6 +44,9 @@ export interface MappingData {
   families: Family[];
   defects: Defect[];
   map: AreaMapEntry[];
+  /** ADR-027: absent in the bundled mapping and in a document cached before it. */
+  soilingAreas?: SoilingArea[];
+  soilingMap?: SoilingMapEntry[];
 }
 
 /**
@@ -94,6 +106,13 @@ export interface MappingIndex {
   familiesOf(subAreaId: string): readonly Family[];
   /** Defects offered in a sub-area and family, in mapping order. */
   defectsOf(subAreaId: string, familyId: string): readonly Defect[];
+  /**
+   * ADR-027: the soiling areas a defect of this sub-area and CTQ classification must be recorded at, in `order`;
+   * empty when it has none (it is then recorded at once).
+   */
+  soilingAreasOf(subAreaId: string, familyId: string): readonly SoilingArea[];
+  /** A soiling area by id; `undefined` when the document no longer lists it (the screens then show its code). */
+  soilingArea(id: string): SoilingArea | undefined;
 }
 
 function byId<T extends { id: string }>(items: readonly T[], what: string): Map<string, T> {
@@ -146,6 +165,22 @@ export function createMappingIndex(data: MappingData): MappingIndex {
     pushTo(defectsBySubAreaFamily, `${e.subAreaId}|${e.familyId}`, defect);
   }
 
+  // ADR-027: a map row of a soiling area the document does not list is left out, never an error: the soiling
+  // list only adds a choice to a tap.
+  const soilingById = new Map((data.soilingAreas ?? []).map((a) => [a.id, a]));
+  const soilingBySubAreaFamily = new Map<string, { area: SoilingArea; order: number }[]>();
+  for (const m of data.soilingMap ?? []) {
+    const area = soilingById.get(m.soilingAreaId);
+    if (area)
+      pushTo(soilingBySubAreaFamily, `${m.subAreaId}|${m.familyId}`, { area, order: m.order });
+  }
+  const soilingOf = new Map(
+    [...soilingBySubAreaFamily].map(([key, list]) => [
+      key,
+      list.sort((a, b) => a.order - b.order || a.area.order - b.area.order).map((x) => x.area),
+    ]),
+  );
+
   const subAreasByArea = new Map<string, SubArea[]>(
     areas.map((a) => [a.id, a.subAreas.filter((s) => subAreasWithDefects.has(s.id))]),
   );
@@ -163,6 +198,8 @@ export function createMappingIndex(data: MappingData): MappingIndex {
     familiesOf: (subAreaId) => familiesBySubArea.get(subAreaId) ?? [],
     defectsOf: (subAreaId, familyId) =>
       defectsBySubAreaFamily.get(`${subAreaId}|${familyId}`) ?? [],
+    soilingAreasOf: (subAreaId, familyId) => soilingOf.get(`${subAreaId}|${familyId}`) ?? [],
+    soilingArea: (id) => soilingById.get(id),
   };
 }
 

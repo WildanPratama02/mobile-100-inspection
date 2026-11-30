@@ -1,5 +1,5 @@
 import { MappingContext } from '../app/mapping';
-import { catalogue } from './catalogue-fixture';
+import { catalogue, soilingCatalogue } from './catalogue-fixture';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { defaultMapping, findings, totals, type Po } from '@m100/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -640,4 +640,95 @@ it('keeps the FTW list ready for repeated taps', async () => {
   await waitFor(() => expect(session().active?.defects).toHaveLength(2));
   fireEvent.click(bar('BACK'));
   expect(await screen.findByRole('dialog', { name: 'UPPER' })).toBeVisible();
+});
+
+describe('S6b soiling area modal (ADR-027, doc 05 §11.3a)', () => {
+  const appearance = async () => {
+    fireEvent.click(pill('300 UPPER'));
+    const modal = await screen.findByRole('dialog', { name: 'UPPER' });
+    fireEvent.click(within(modal).getByRole('button', { name: /UPPER APPEARANCE/ }));
+    await waitFor(() => within(pick()).getByRole('button', { name: /340\.01/ }));
+  };
+  const soilingModal = () =>
+    screen.findByRole('dialog', {
+      name: 'UPPER APPEARANCE : CONTAMINATION (Stains, printing mark)',
+    });
+
+  it('asks for the soiling area; each choice is one finding with its own history row; the row counts both', async () => {
+    renderDefect(soilingCatalogue);
+    await startRework();
+    await appearance();
+    fireEvent.click(within(pick()).getByRole('button', { name: /340\.01/ }));
+    let modal = await soilingModal();
+    expect(modal).toHaveTextContent('<2 dots, <2mm · 340.01');
+    expect(modal).toHaveTextContent('Pilih area soiling');
+    expect(
+      within(within(modal).getByRole('group', { name: 'Area soiling' }))
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['TOE CAP', 'VAMP', 'COLLAR OUT']);
+    // Nothing is recorded until a soiling area is chosen.
+    expect(session().active?.defects).toHaveLength(0);
+    fireEvent.click(within(modal).getByRole('button', { name: 'TOE CAP' }));
+    await toast('+1 Defect');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    fireEvent.click(within(pick()).getByRole('button', { name: /340\.01/ }));
+    modal = await soilingModal();
+    // The badge counts this defect on that soiling area.
+    expect(within(modal).getByRole('button', { name: 'TOE CAP, 1 tercatat' })).toHaveTextContent(
+      'TOE CAP1',
+    );
+    fireEvent.click(within(modal).getByRole('button', { name: 'VAMP' }));
+    await waitFor(() => expect(session().active?.defects).toHaveLength(2));
+    expect(session().active?.defects.map((x) => x.soilingAreaId)).toEqual(['S05', 'S06']);
+    await waitFor(() => expect(historyRows()).toHaveLength(2));
+    expect(historyRows()[0]).toHaveTextContent('UPPER › UPPER APPEARANCE · TOE CAP');
+    expect(historyRows()[1]).toHaveTextContent('UPPER › UPPER APPEARANCE · VAMP');
+    expect(within(pick()).getByRole('button', { name: /340\.01/ })).toHaveTextContent(/2$/);
+
+    // UNDO removes the last finding, whatever its soiling area.
+    fireEvent.click(bar('UNDO'));
+    await toast('Defect terakhir dibatalkan');
+    expect(session().active?.defects.map((x) => x.soilingAreaId)).toEqual(['S05']);
+  });
+
+  it('BATAL, the close button and the back gesture record nothing', async () => {
+    renderDefect(soilingCatalogue);
+    await startRework();
+    await appearance();
+    fireEvent.click(within(pick()).getByRole('button', { name: /340\.01/ }));
+    fireEvent.click(within(await soilingModal()).getByRole('button', { name: 'BATAL' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fireEvent.click(within(pick()).getByRole('button', { name: /340\.01/ }));
+    await soilingModal();
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // The back gesture closed the modal only: the defect list is still open.
+    expect(within(pick()).getByRole('button', { name: /340\.01/ })).toBeVisible();
+    expect(session().active?.defects).toHaveLength(0);
+  });
+
+  it('over cement offers only its own soiling areas; a defect without a list is recorded at once', async () => {
+    renderDefect(soilingCatalogue);
+    await startRework();
+    await appearance();
+    fireEvent.click(within(pick()).getByRole('button', { name: /340\.03/ }));
+    const modal = await screen.findByRole('dialog', {
+      name: 'UPPER APPEARANCE : OVER CEMENTING OR PRIMING',
+    });
+    expect(
+      within(within(modal).getByRole('group', { name: 'Area soiling' }))
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['TOE CAP', 'VAMP']);
+    fireEvent.click(within(modal).getByRole('button', { name: 'BATAL' }));
+    fireEvent.click(bar('BACK'));
+    const upper = await screen.findByRole('dialog', { name: 'UPPER' });
+    fireEvent.click(within(upper).getByRole('button', { name: /UPPER STITCHING/ }));
+    fireEvent.click(await waitFor(() => within(pick()).getByRole('button', { name: /320\.01/ })));
+    await toast('+1 Defect');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(session().active?.defects.at(-1)).not.toHaveProperty('soilingAreaId');
+  });
 });

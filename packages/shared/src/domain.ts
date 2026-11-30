@@ -188,7 +188,8 @@ export type SessionEvent = SessionEventBase &
      * so far. Ignored in a PSI lv.1 session, as NO_DEFECT is.
      */
     | { type: 'SET_NO_DEFECT'; qty: number }
-    | ({ type: 'DEFECT' } & AreaMapEntry)
+    /** ADR-027: `soilingAreaId` is the soiling area chosen in the modal; absent for a defect that offers none. */
+    | ({ type: 'DEFECT'; soilingAreaId?: string } & AreaMapEntry)
     | { type: 'END' }
     | { type: 'UNDO' }
     /** SIMPAN in the QTY INSPECTION dialog (FR-15); the last one is the session's Qty Inspection. */

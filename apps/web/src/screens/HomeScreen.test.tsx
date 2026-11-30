@@ -17,6 +17,8 @@ import { saveFile } from '../export/saveFile';
 import { PhotoDecodeError, toJpeg } from '../photos/resize';
 import { AppStoreContext, createAppStore, type AppStore, type TapCommand } from '../state/store';
 import { HomeScreen, LONG_PRESS_MS } from './HomeScreen';
+import { MappingContext } from '../app/mapping';
+import { soilingCatalogue } from './catalogue-fixture';
 
 // jsdom has no canvas: the resize itself is covered by the Playwright test (e2e/photos.spec.ts).
 vi.mock('../photos/resize', async (importOriginal) => ({
@@ -1184,5 +1186,48 @@ describe('SUBMIT PO (FR-11, doc 05 §13)', () => {
     expect(stat('Qty Inspection')).toBe('30');
     expect(await stored()).toEqual(before);
     expect(screen.queryByLabelText(/pengiriman menunggu/)).not.toBeInTheDocument();
+  });
+});
+
+describe('ALL DEFECT per soiling area (ADR-027)', () => {
+  it('lists one row per defect and soiling area in the defect ranking; the rows share the one photo', async () => {
+    await store.getState().addPo(PO, null);
+    render(
+      <MappingContext.Provider value={soilingCatalogue}>
+        <AppStoreContext.Provider value={store}>
+          <ToastProvider>
+            <HomeScreen auth={AUTH} />
+          </ToastProvider>
+        </AppStoreContext.Provider>
+      </MappingContext.Provider>,
+    );
+    const at = (defectId: string) => soilingCatalogue.map.find((e) => e.defectId === defectId)!;
+    const soiled = (defectId: string, soilingAreaId: string): TapCommand => ({
+      type: 'DEFECT',
+      entry: at(defectId),
+      soilingAreaId,
+    });
+    await tap(
+      PO.po,
+      START_REWORK,
+      defect(at('320.01')),
+      defect(at('320.01')),
+      soiled('340.01', 'S06'),
+      soiled('340.01', 'S05'),
+      soiled('340.01', 'S05'),
+    );
+    const rows = within(screen.getByRole('region', { name: 'ALL DEFECT' })).getAllByRole(
+      'listitem',
+    );
+    expect(rows.map((r) => r.querySelector('.m100-t5__nm')?.firstChild?.textContent)).toEqual([
+      'UPPER APPEARANCE : CONTAMINATION (Stains, printing mark) — TOE CAP',
+      'UPPER APPEARANCE : CONTAMINATION (Stains, printing mark) — VAMP',
+      'WRONG STITCH LENGTH',
+    ]);
+    expect(rows.map((r) => r.querySelector('.m100-t5__q')?.textContent)).toEqual(['2', '1', '2']);
+    // PSI lv.2: every row has the photo control; the missing count is per defect.
+    expect(within(rows[0]!).getByRole('button', { name: 'Foto wajib' })).toBeInTheDocument();
+    expect(within(rows[1]!).getByRole('button', { name: 'Foto wajib' })).toBeInTheDocument();
+    expect(screen.getByText('2 foto belum ada.')).toBeInTheDocument();
   });
 });

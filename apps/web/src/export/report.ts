@@ -5,6 +5,7 @@
  */
 import {
   APP_NAME,
+  defectRows,
   emptySession,
   findings,
   formatDate,
@@ -58,6 +59,8 @@ export interface ExportDefect {
   /** `null`: no category (ADR-026). */
   classification: Classification | null;
   areas: string;
+  /** ADR-027: the soiling area of this row; the rows of one defect share its photo. */
+  soilingArea?: string;
   qty: number;
   /** Its share of QTY INSPECTION; `0` while QTY INSPECTION is empty or 0 (BR-02). */
   rate: number;
@@ -138,6 +141,7 @@ function stateOf(submission: SubmissionRequest): SessionState {
       subAreaId: f.subAreaId,
       familyId: f.familyId,
       defectId: f.defectId,
+      ...(f.soilingAreaId ? { soilingAreaId: f.soilingAreaId } : {}),
       at: f.firstRecordedAt,
     })),
   );
@@ -258,6 +262,13 @@ function buildReport(
 
   const list = findings(state);
   const ranked = rankDefects(list, (id) => defectOf(id).classification);
+  // ADR-027: one row per defect and soiling area, in the defect ranking (owner's decision of 30 Nov 2026).
+  const rows = defectRows(list, { defect: (id) => defectOf(id) });
+  /** The row number of a defect's first row: its photo's number. */
+  const firstNo = new Map<DefectId, number>();
+  rows.forEach((row, i) => {
+    if (row.first) firstNo.set(row.defectId, i + 1);
+  });
   const t = totals(state, lot);
   const count = (n: number | null) => n ?? 0;
   /**
@@ -338,7 +349,7 @@ function buildReport(
       { label: 'Balance Rework', value: count(t.balanceRework) },
       { label: 'Balance Qty', value: count(t.balanceQty) },
     ],
-    defects: ranked.map((row, i) => ({
+    defects: rows.map((row, i) => ({
       no: i + 1,
       defectId: row.defectId,
       name: defectOf(row.defectId).name,
@@ -351,18 +362,21 @@ function buildReport(
         : {}),
       classification: row.classification,
       areas: areaLabels(row.areaIds, mapping),
+      ...(row.soilingAreaId
+        ? { soilingArea: mapping.soilingArea(row.soilingAreaId)?.name ?? row.soilingAreaId }
+        : {}),
       qty: row.qty,
       rate: share(row.qty),
     })),
     // A photo of a defect that was undone completely is not part of the findings and stays out.
-    photos: ranked.flatMap((row, i) => {
+    photos: ranked.flatMap((row) => {
       const blob = blobOf.get(row.defectId);
       return blob
         ? [
             {
               defectId: row.defectId,
               name: defectOf(row.defectId).name,
-              no: i + 1,
+              no: firstNo.get(row.defectId)!,
               blob,
             },
           ]
@@ -381,9 +395,11 @@ function buildReport(
 
 /** Catalogue identity and threshold travel together in both export formats. */
 export function exportDefectText(defect: ExportDefect): string {
-  if (!/^\d/.test(defect.defectId)) return defect.name;
+  // ADR-027: "… CONTAMINATION — TOE CAP" (doc 05 §11.3a).
+  const name = defect.soilingArea ? `${defect.name} — ${defect.soilingArea}` : defect.name;
+  if (!/^\d/.test(defect.defectId)) return name;
   return [
-    defect.defectId + ' ' + defect.name,
+    defect.defectId + ' ' + name,
     defect.description,
     [defect.ctqCode, defect.ctqName].filter(Boolean).join(' '),
   ]

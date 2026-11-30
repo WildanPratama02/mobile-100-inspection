@@ -116,3 +116,60 @@ describe('fromMappingJson and createMappingIndex', () => {
     expect(() => createMappingIndex(fromMappingJson(r))).toThrow(/unknown family/);
   });
 });
+
+describe('soiling areas of a sub-area and CTQ (ADR-027)', () => {
+  const data = {
+    areas: [
+      {
+        id: '300',
+        name: 'UPPER',
+        order: 1,
+        subAreas: [{ id: '340', name: 'UPPER APPEARANCE', order: 1 }],
+      },
+    ],
+    families: [
+      { id: '51.4', name: 'Soiling' },
+      { id: '51.5', name: 'Over Cementing / Priming / Buffing' },
+    ],
+    defects: [
+      { id: '340.01', name: 'CONTAMINATION', classification: 'MINOR' as const, familyId: '51.4' },
+      { id: '340.03', name: 'OVER CEMENTING', classification: 'MINOR' as const, familyId: '51.5' },
+    ],
+    map: [
+      { areaId: '300', subAreaId: '340', familyId: '51.4', defectId: '340.01' },
+      { areaId: '300', subAreaId: '340', familyId: '51.5', defectId: '340.03' },
+    ],
+    soilingAreas: [
+      { id: 'S05', name: 'TOE CAP', order: 5 },
+      { id: 'S06', name: 'VAMP', order: 6 },
+      { id: 'S10', name: 'COLLAR OUT', order: 10 },
+    ],
+    soilingMap: [
+      { subAreaId: '340', familyId: '51.4', soilingAreaId: 'S06', order: 2 },
+      { subAreaId: '340', familyId: '51.4', soilingAreaId: 'S05', order: 1 },
+      { subAreaId: '340', familyId: '51.4', soilingAreaId: 'S10', order: 3 },
+      { subAreaId: '340', familyId: '51.5', soilingAreaId: 'S05', order: 1 },
+      // A soiling area the document does not list is left out, not an error.
+      { subAreaId: '340', familyId: '51.5', soilingAreaId: 'S99', order: 2 },
+    ],
+  };
+
+  it('lists them in order, per CTQ; none for another CTQ or without a soiling list', () => {
+    const index = createMappingIndex(data);
+    expect(index.soilingAreasOf('340', '51.4').map((a) => a.name)).toEqual([
+      'TOE CAP',
+      'VAMP',
+      'COLLAR OUT',
+    ]);
+    expect(index.soilingAreasOf('340', '51.5').map((a) => a.id)).toEqual(['S05']);
+    expect(index.soilingAreasOf('320', '51.6')).toEqual([]);
+    expect(index.soilingArea('S10')?.name).toBe('COLLAR OUT');
+    expect(index.soilingArea('S99')).toBeUndefined();
+  });
+
+  it('the bundled mapping has none', () => {
+    const bundled = defaultMapping();
+    expect(bundled.soilingAreasOf('SA01', 'F01')).toEqual([]);
+    expect(bundled.soilingArea('S05')).toBeUndefined();
+  });
+});

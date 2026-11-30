@@ -9,6 +9,7 @@ import {
   computeTotals,
   countingMode,
   countingRule,
+  defectRows,
   emptySession,
   endInspection,
   findings,
@@ -41,6 +42,7 @@ import type {
   SessionEvent,
 } from './domain';
 import { defaultMapping } from './mapping';
+import { missingPhotos } from './photos';
 
 const mapping = defaultMapping();
 
@@ -98,6 +100,10 @@ class Tablet {
   }
   defect(defectId: string, areaId?: string) {
     return this.store(recordDefect(this.state, entry(defectId, areaId)));
+  }
+  /** A defect tap and the soiling area chosen in the modal (ADR-027). */
+  soiled(defectId: string, soilingAreaId: string, areaId?: string) {
+    return this.store(recordDefect(this.state, entry(defectId, areaId), soilingAreaId));
   }
   end() {
     return this.store(endInspection(this.state));
@@ -1370,5 +1376,75 @@ describe('Top 5 (FR-05, AC-05.1, doc 02 §6.2)', () => {
     ]);
     // Two defects with one name stay two (200.01 and 200.02 are both "CONTAMINATION").
     expect(new Set(ranked.map((d) => d.defectId)).size).toBe(4);
+  });
+});
+
+describe('soiling areas (ADR-027)', () => {
+  it('one defect at two soiling areas is two findings; the counts and rates are unchanged', () => {
+    const t = new Tablet()
+      .qty(20)
+      .rework()
+      .soiled('D035', 'S05', 'A01')
+      .soiled('D035', 'S06', 'A01')
+      .soiled('D035', 'S05', 'A01');
+    expect(t.events.filter((e) => e.type === 'DEFECT').map((e) => e.soilingAreaId)).toEqual([
+      'S05',
+      'S06',
+      'S05',
+    ]);
+    expect(findings(t.state).map((f) => [f.defectId, f.soilingAreaId, f.qty])).toEqual([
+      ['D035', 'S05', 2],
+      ['D035', 'S06', 1],
+    ]);
+    expect(quantities(t.totals)).toEqual([20, 17, 3, 0]);
+    // UNDO removes the last finding, whatever its soiling area.
+    t.undo();
+    expect(findings(t.state).map((f) => [f.soilingAreaId, f.qty])).toEqual([
+      ['S05', 1],
+      ['S06', 1],
+    ]);
+    expect(replay(t.events)).toEqual(t.state);
+  });
+
+  it('a tap without soiling area has none, as an older session (AC-07.7)', () => {
+    const t = new Tablet().rework().defect('D035', 'A01');
+    expect(t.events.at(-1)).not.toHaveProperty('soilingAreaId');
+    expect(findings(t.state)[0]).not.toHaveProperty('soilingAreaId');
+  });
+
+  it('defectRows: one row per defect and soiling area, rows of a defect together in the defect ranking', () => {
+    const t = new Tablet()
+      .rework()
+      .defect('D027', 'A01')
+      .defect('D027', 'A01')
+      .defect('D027', 'A01')
+      .soiled('D035', 'S06', 'A01')
+      .soiled('D035', 'S05', 'A01')
+      .soiled('D035', 'S05', 'A01')
+      .soiled('D035', 'S07', 'A01')
+      .defect('D082');
+    const rows = defectRows(findings(t.state), mapping);
+    // D035 ranks first with 4, its rows by quantity, then first recorded (S06 before S07).
+    expect(
+      rows.map((r) => [r.defectId, r.soilingAreaId ?? null, r.qty, r.defectRank, r.first]),
+    ).toEqual([
+      ['D035', 'S05', 2, 1, true],
+      ['D035', 'S06', 1, 1, false],
+      ['D035', 'S07', 1, 1, false],
+      ['D027', null, 3, 2, true],
+      ['D082', null, 1, 3, true],
+    ]);
+    // The ranking per defect (photos, Top 5) is unchanged.
+    expect(allDefects(findings(t.state), mapping).map((r) => [r.defectId, r.qty])).toEqual([
+      ['D035', 4],
+      ['D027', 3],
+      ['D082', 1],
+    ]);
+    // The photo stays one per defect: a missing photo is counted once for D035.
+    expect(
+      missingPhotos(allDefects(findings(t.state), mapping), new Set(['D027', 'D082']), 'ALL').map(
+        (r) => r.defectId,
+      ),
+    ).toEqual(['D035']);
   });
 });
