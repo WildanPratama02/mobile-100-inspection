@@ -1,15 +1,18 @@
 import { useState } from 'react';
 import { Button, Chip, Dialog, Notice, Pane, Top5Row } from '@m100/ui';
-import { API_BASE } from '../api/client';
+import { API_BASE, type ApiError } from '../api/client';
 import * as api from '../api/endpoints';
 import type { AdminFinding, AdminSubmissionDetail, RevisionHistoryEntry } from '../api/types';
 import { BASE, navigate, routePath, useLocation } from '../app/router';
 import { changeLines, changeValue } from '../correction/form';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import { DataTable, type Column } from '../common/DataTable';
+import { TextField } from '../common/fields';
 import { Link } from '../common/Link';
 import { Overlay } from '../common/Overlay';
 import { Empty, LoadError, Loading } from '../common/StateView';
-import { useResource } from '../common/useResource';
+import { useToast } from '../common/toast';
+import { asApiError, useResource } from '../common/useResource';
 import {
   actorName,
   auditSummary,
@@ -70,8 +73,7 @@ function revisionOf(query: URLSearchParams): number | undefined {
 }
 
 /**
- * A1b — one submission: its effective version, or an earlier one with `?revision=<n>`. No delete or void (AC-14.4);
- * KOREKSI opens the correction form (A1c, ADR-024), and the history lists every version.
+ * A1b — one submission: its effective version, or an earlier one with `?revision=<n>`.
  */
 export function SubmissionDetail({ id }: { id: string }) {
   const { query } = useLocation();
@@ -96,6 +98,7 @@ export function SubmissionDetail({ id }: { id: string }) {
 
 function Body({ s }: { s: AdminSubmissionDetail }) {
   const [photo, setPhoto] = useState<{ url: string; label: string } | null>(null);
+  const [confirmRemoval, setConfirmRemoval] = useState(false);
   const history = useResource(() => api.getRevisions(s.id), `${s.id}:${s.latestRevisionNo}`);
   const newest = s.revisionNo === s.latestRevisionNo;
   const names = new Map(s.findings.map((f) => [f.defectId, f.defectName]));
@@ -138,14 +141,22 @@ function Body({ s }: { s: AdminSubmissionDetail }) {
           {s.revisionNo > 0 ? <Chip tone="neutral"> Rev {s.revisionNo}</Chip> : null}
         </h1>
         {newest ? (
-          <Button
-            variant="primary"
-            onClick={() => navigate(routePath({ name: 'submission-correction', id: s.id }))}
-          >
-            KOREKSI
-          </Button>
+          <div className="adm-actions">
+            <Button
+              variant="primary"
+              onClick={() => navigate(routePath({ name: 'submission-correction', id: s.id }))}
+            >
+              KOREKSI
+            </Button>
+            <Button variant="danger" onClick={() => setConfirmRemoval(true)}>
+              HAPUS SUBMISSION
+            </Button>
+          </div>
         ) : null}
       </div>
+      {confirmRemoval ? (
+        <RemoveSubmissionDialog submission={s} onClose={() => setConfirmRemoval(false)} />
+      ) : null}
       {!newest ? (
         <Notice tone="warning" title={`Revisi ${s.revisionNo}, bukan versi terbaru`}>
           <Link className="adm-link" href={routePath({ name: 'submission', id: s.id })}>
@@ -254,6 +265,56 @@ function Body({ s }: { s: AdminSubmissionDetail }) {
         </Overlay>
       ) : null}
     </>
+  );
+}
+
+function RemoveSubmissionDialog({
+  submission,
+  onClose,
+}: {
+  submission: AdminSubmissionDetail;
+  onClose: () => void;
+}) {
+  const toast = useToast();
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+
+  async function confirm() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.removeSubmission(submission.id, reason.trim());
+    } catch (failure) {
+      setError(asApiError(failure));
+      setBusy(false);
+      return;
+    }
+    toast(`Submission ${submission.displayNo} dihapus.`);
+    navigate(BASE, { replace: true });
+  }
+
+  return (
+    <ConfirmDialog
+      title={`Hapus ${submission.displayNo}?`}
+      confirmLabel="HAPUS"
+      danger
+      busy={busy}
+      confirmDisabled={reason.trim().length === 0}
+      error={error}
+      onCancel={onClose}
+      onConfirm={() => void confirm()}
+    >
+      <p>Submission PO {submission.po} akan dikeluarkan dari daftar dan laporan.</p>
+      <TextField
+        label="Alasan penghapusan"
+        value={reason}
+        onChange={setReason}
+        maxLength={2000}
+        required
+        disabled={busy}
+      />
+    </ConfirmDialog>
   );
 }
 

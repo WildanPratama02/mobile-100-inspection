@@ -109,6 +109,11 @@ export const getSubmission = (id: string, revision?: number) =>
   request<AdminSubmissionDetail>(`/submissions/${encodeURIComponent(id)}`, {
     query: { revision },
   });
+export const removeSubmission = (id: string, reason: string) =>
+  request<void>(`/submissions/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    body: { reason },
+  });
 export const getRevisions = (id: string) =>
   request<{ items: RevisionHistoryEntry[] }>(`/submissions/${encodeURIComponent(id)}/revisions`);
 /**

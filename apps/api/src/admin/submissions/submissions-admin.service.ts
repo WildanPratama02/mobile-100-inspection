@@ -1,7 +1,6 @@
 /**
  * The admin's DataTable of submissions (doc 04 §8, doc 05 §20.3, FR-14.5): the filtered list, one submission with
- * its findings, Top 5 and photos, a photo, and the CSV export. Read only (AC-14.4): no method here changes a
- * submission, and the database refuses it anyway (BR-07). Reads write no `audit_log` row: the log records changes.
+ * its findings, Top 5 and photos, the CSV export and audited removal of a submission.
  */
 import { once } from 'node:events';
 import type { Readable } from 'node:stream';
@@ -21,11 +20,13 @@ import {
   toWibIso,
 } from '@m100/shared';
 import { z } from 'zod';
+import { Database } from '../../db/database';
 import { ApiProblem } from '../../errors/problem';
 import { RETRY_MS, ReadinessService } from '../../master-data/readiness.service';
 import { PHOTO_STORE, type PhotoStore, PhotoNotFound } from '../../photos/photo-store';
 import {
   AUDIT_LOG_REPOSITORY,
+  type Actor,
   type AuditLogRepository,
 } from '../../repositories/audit-log.repository';
 import {
@@ -37,6 +38,7 @@ import {
   type SubmissionRow,
 } from '../../repositories/submission-admin.repository';
 import {
+  lockSubmission,
   SUBMISSION_REVISION_REPOSITORY,
   type SubmissionRevisionRepository,
   type VersionPhoto,
@@ -79,6 +81,9 @@ const detailSchema = z.object({
       .regex(/^(0|[1-9][0-9]{0,8})$/, 'revision harus bilangan bulat 0 atau lebih.')
       .transform(Number),
   ),
+});
+const removeSchema = z.strictObject({
+  reason: z.string().trim().min(1, 'Alasan penghapusan wajib diisi.').max(2000),
 });
 
 export interface AdminSubmissionSummary {
@@ -195,6 +200,7 @@ export class SubmissionsAdminService {
     @Inject(PHOTO_STORE) private readonly photos: PhotoStore,
     @Inject(ReadinessService) private readonly readiness: ReadinessService,
     @Inject(AdminDb) private readonly db: AdminDb,
+    @Inject(Database) private readonly database: Database,
     @Inject(SUBMISSION_REVISION_REPOSITORY)
     private readonly revisions: SubmissionRevisionRepository,
   ) {}
@@ -231,6 +237,31 @@ export class SubmissionsAdminService {
     });
     if (!found) throw new ApiProblem('NOT_FOUND', { detail: NOT_FOUND_DETAIL });
     return detailOf(found.record, found.audit);
+  }
+
+  async remove(id: string, body: unknown, actor: Actor): Promise<void> {
+    if (!isUuid(id)) throw new ApiProblem('NOT_FOUND', { detail: NOT_FOUND_DETAIL });
+    const submissionId = id.toLowerCase();
+    const { reason } = parse(removeSchema, body);
+    await this.db.run(() =>
+      this.database.transaction(async (tx) => {
+        await lockSubmission(submissionId, tx);
+        const result = await this.repo.markDeleted(submissionId, tx);
+        if (!result) throw new ApiProblem('NOT_FOUND', { detail: NOT_FOUND_DETAIL });
+        if (result.deleted) {
+          await this.auditLog.append(
+            {
+              actor,
+              action: 'submission.delete',
+              entity: 'submissions',
+              entityId: submissionId,
+              details: { displayNo: formatDisplayNo(result.displayNo), reason },
+            },
+            tx,
+          );
+        }
+      }),
+    );
   }
 
   /**

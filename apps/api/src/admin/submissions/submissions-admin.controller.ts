@@ -1,6 +1,18 @@
 import { Readable, type Writable } from 'node:stream';
-import { Controller, Get, Header, Inject, Param, Query, StreamableFile } from '@nestjs/common';
-import { Auth } from '../../auth/auth.decorator';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  HttpCode,
+  Inject,
+  Param,
+  Query,
+  Req,
+  StreamableFile,
+} from '@nestjs/common';
+import { Auth, type AuthRequest } from '../../auth/auth.decorator';
 import { AdminPhotoRateLimit } from '../../throttle/device-throttler.guard';
 import { CSV_CONTENT_TYPE } from './csv';
 import {
@@ -10,8 +22,7 @@ import {
 } from './submissions-admin.service';
 
 /**
- * The read endpoints of the submissions in doc 04 §8: list, export, detail and photos. A correction adds a revision
- * (`RevisionsAdminController`, ADR-024); no route changes or deletes a submission (AC-14.4). All need the admin session (`AdminGuard`); a tablet token is refused.
+ * List, export, detail, photos and removal of submissions. All routes need an admin session.
  */
 @Controller('admin')
 @Auth('admin')
@@ -42,6 +53,12 @@ export class SubmissionsAdminController {
   @Get('submissions/:id')
   detail(@Param('id') id: string, @Query() query: unknown): Promise<AdminSubmissionDetail> {
     return this.submissions.detail(id, query);
+  }
+
+  @Delete('submissions/:id')
+  @HttpCode(204)
+  remove(@Param('id') id: string, @Body() body: unknown, @Req() req: AuthRequest): Promise<void> {
+    return this.submissions.remove(id, body, `admin:${req.admin!.username}`);
   }
 
   @Get('photos/:id')

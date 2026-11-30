@@ -34,7 +34,7 @@ Today PSI record defects on paper during inspection and share them through a Wha
 | PSI lv.1 | Line inspector | `level` = `PSI lv.1` | Everything in §5, except attaching photos |
 | PSI lv.2 | Senior line inspector | `level` = `PSI lv.2` | Everything in §5, and **must** attach a photo to every defect with a finding before Submit PO or export |
 | Leader Quality | Reads results | — (not a tablet user) | Reads results through the admin app's submission list and CSV export, or database views (OQ-13) |
-| Admin | QIP Digital Team and designated maintainers | username + password (admin app), role `admin` | Maintains PSI users, factories/cells, POs, defects and area map; views and exports submissions (read-only); manages admins; sees the audit log (FR-14). Tablets are registered by QIP Digital with server commands, not in the admin app |
+| Admin | QIP Digital Team and designated maintainers | username + password (admin app), role `admin` | Maintains PSI users, factories/cells, POs, defects and area map. Views, exports, corrects and removes submissions, manages admins and sees the audit log (FR-14). QIP Digital registers tablets with server commands. |
 | Super Admin | Designated owners of the master data (ADR-026) | admin account with role `super_admin` | Everything an Admin does, plus edit every field of every master table (the defect catalogue included), delete (layered: unused rows removed, used rows archived), restore, and give or remove the Super Admin role (FR-14) |
 
 The PSI app has no admin features; admins use a separate web app (FR-14, ADR-018). On 15 Oct 2026 the old `USER_LIST` held 14 distinct PSI names: 6 at PSI lv.1 and 8 at PSI lv.2; they are the first import.
@@ -346,12 +346,12 @@ A separate web app at `/admin/` for the administrators, on a laptop or tablet br
 5. **Submissions (DataTable)**: list filtered by date, factory, cell, user, PO; open one with its findings and photos; export the filtered list to CSV; correct one (FR-17).
 6. **Admins**: add, reset password, deactivate; a Super Admin gives or removes the Super Admin role.
 7. **Audit log**: who changed what and when, for every admin action and every server command.
-8. **Delete** (Super Admin, every master table): a row that no submission or other master row uses is removed; a used row is **archived** instead (hidden from tablets and lists, still shown on old submissions, restorable). Submissions are never deleted (AC-14.4).
+8. **Delete** (Super Admin, every master table): a row that no submission or other master row uses is removed; a used row is **archived** instead (hidden from tablets and lists, still shown on old submissions, restorable).
 
 - AC-14.1 Every change to master data raises the master version, so tablets receive it within 30 minutes (AC-13.2) while open.
 - AC-14.2 A deactivated or archived user, cell, PO, area, CTQ or defect no longer appears on tablets but stays on past submissions (they hold a snapshot).
 - AC-14.3 An import with any invalid row applies nothing; the report lists every invalid row.
-- AC-14.4 The Submissions list has no delete or void action. A submission is changed only by a correction (FR-17), which adds a revision and keeps the original (amended 19 Nov 2026, ADR-024).
+- AC-14.4 Admin and Super Admin can remove a submission from its detail after confirming and entering a reason. It is excluded from the list, detail, photos, revisions and reports. The original data and audit trail are retained. Corrections add a revision (FR-17).
 - AC-14.5 An Admin without the Super Admin role cannot edit codes, delete, restore or change roles (`403`), and does not see those buttons (ADR-026).
 - AC-14.6 Before a delete the admin app says whether the row will be removed or archived and why ("dipakai oleh N submission").
 - AC-14.7 There is always at least one active Super Admin; nobody removes their own role.
@@ -383,7 +383,7 @@ An administrator corrects a submitted PO in the admin app (doc 05 §20.3, A1c). 
 | BR-04 | For PSI lv.2, every defect with a finding must have one photo before SUBMIT PO or either export. PSI lv.1 takes no photos. Only new PSI lv.2 payloads carry `photoRule: 'ALL'`; PSI lv.1 payloads carry none; older sealed payloads without it retain the Top 5 rule (ADR-022, doc 04). |
 | BR-05 | Only one inspection can be active per PO at a time. REWORK and B-GRADE are disabled while one is active. |
 | BR-06 | A sealed session is written at most once. Its UUID identifies it across retries. |
-| BR-07 | Submissions are immutable. Nobody changes, deletes or voids a stored submission or revision; the database rejects every UPDATE and DELETE. An admin corrects a submission only by adding a revision (FR-17, ADR-024); reports use the newest revision, and the original stays readable. |
+| BR-07 | Stored submission and revision rows are immutable. Corrections add a revision (FR-17, ADR-024). An admin removal adds a separate deletion marker and audit entry (AC-14.4). Reports use the newest revision of each active submission. |
 | BR-08 | A level of the drill-down with exactly one option (sub-area or family) is selected automatically and skipped by BACK. |
 | BR-09 | Sessions and the PO list belong to one user on one tablet, in one factory and cell (AC-02.3, AC-02.4). |
 | BR-10 | PSI lv.2 (ADR-021): at least 1 pair counted and at most the partial quantity, otherwise Qty Order; the taps that add a pair stop there (FR-06), and the API checks the maximum on its own. PSI lv.1 — valid Qty Inspection (ADR-019): a whole number, at least 1, at least the session's Qty Defect, and at most the PO's partial quantity when PO PARTIAL is set, otherwise its Qty Order. When Qty Defect is above that maximum, no value is valid. A session is submitted only with a valid Qty Inspection; the API checks the same rules on its own (doc 04 §4.2). |

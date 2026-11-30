@@ -4,12 +4,7 @@
  */
 import type { ClientBase } from 'pg';
 import { Database } from './database';
-import {
-  createTestDatabase,
-  migrateAsOwner,
-  sqlState,
-  type TestDatabase,
-} from '../testing/database';
+import { createTestDatabase, sqlState, type TestDatabase } from '../testing/database';
 import {
   FINDINGS,
   insertFinding,
@@ -281,7 +276,10 @@ it('updates an installed soiling catalogue while keeping historical and queued f
   );
 
   const version = await all(`SELECT value FROM settings WHERE key = 'master_version'`);
-  expect((await migrateAsOwner(db)).applied).toEqual(['0011_update_soiling_areas']);
+  const through0011 = listMigrations().filter((m) => m.version < '0012');
+  expect((await asOwner(() => migrate(db.client, through0011))).applied).toEqual([
+    '0011_update_soiling_areas',
+  ]);
   expect(await all(`SELECT value FROM settings WHERE key = 'master_version'`)).toEqual([
     { value: String(Number(version[0]!.value) + 1) },
   ]);
@@ -316,5 +314,5 @@ it('updates an installed soiling catalogue while keeping historical and queued f
       { subAreaId: '400', familyId: '51.5', soilingAreaId: 'S16', order: 2, soilingAreaName: 'IP' },
     ]),
   );
-  expect((await migrateAsOwner(db)).applied).toEqual([]);
+  expect((await asOwner(() => migrate(db.client, through0011))).applied).toEqual([]);
 });

@@ -852,7 +852,7 @@ paths:
       tags: [admin]
       operationId: adminMasterDelete
       summary: Layered delete (Super Admin, ADR-026 decision 5) — an unused row is removed, a used one archived.
-      description: Submissions are not master data; `/admin/submissions/{id}` answers 404 (AC-14.4).
+      description: For submissions, use the dedicated removal operation.
       security: [{ adminCookie: [] }]
       parameters:
         - { in: path, name: entity, required: true, schema: { $ref: '#/components/schemas/MasterEntity' } }
@@ -962,6 +962,31 @@ paths:
         '200': { description: Submission with findings and photo ids., content: { application/json: { schema: { $ref: '#/components/schemas/AdminSubmissionDetail' } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    delete:
+      tags: [admin]
+      operationId: adminDeleteSubmission
+      summary: Remove a submission and its revisions from the admin app and reports.
+      description: Admin and Super Admin can remove a submission. The original records and photos are retained and the reason is audited.
+      security: [{ adminCookie: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: header, name: X-Requested-With, required: true, schema: { const: m100-admin } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 2000 }
+      responses:
+        '204': { description: Removed or already removed. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
         '503': { $ref: '#/components/responses/Unavailable' }
   /admin/submissions/{id}/revisions:
     get:

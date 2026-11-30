@@ -467,7 +467,7 @@ Checks run at start, every 5 minutes, and every 30 seconds while any is failing,
 | Q1 | One `submissions` row plus findings and photos rows replaces the 276-column row; no slots, no LINK formulas. | The wide row existed to fit AppSheet; PostgreSQL needs none of it |
 | Q2 | The submission UUID is the primary key; `display_no` is the human number. | The tablet already creates a UUID and idempotency becomes a constraint |
 | Q3 | Snapshots of user, PO and defect text are copied into each submission and finding. | History must not change when master data is edited |
-| Q4 | Submissions are fully immutable: no edit, no delete, no void in release 1. A mistaken submission is handled outside the app by the database owner and noted in the runbook. **Amended 19 Nov 2026 (ADR-024):** an admin corrects it by adding a revision (§4.4); stored rows still never change and nothing is deleted or voided. | Keeps reports trustworthy and traceable; replaces "append only" (BR-07) |
+| Q4 | Corrections add a revision (§4.4). Migration 0012 adds `submission_deletions`, an insert-only marker keyed by submission UUID. A deletion and its audit entry share a transaction. Effective and reporting views exclude marked submissions and retain access to the original records through the underlying tables (BR-07). | Keeps reports trustworthy and preserves the audit trail. |
 | Q5 | Photos go to the store before the transaction; a weekly sweep removes orphans. | A row never points to a missing object, and no repair step is needed |
 | Q6 | Percentages are stored as fractions with 5 decimals. | Display rounding is a screen concern |
 | Q7 | Master data is imported once from CSV/XLSX exports, then edited in the admin app. | Answer of 20 Oct 2026; no Google access needed |

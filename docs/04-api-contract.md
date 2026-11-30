@@ -261,7 +261,7 @@ Every endpoint below needs `role = super_admin`; an `admin` gets `403 FORBIDDEN`
 
 `GET /admin/me` returns `role`. ADR-027: `soiling-areas` (`GET/POST/PATCH /admin/soiling-areas`) and `soiling-map` (`GET/POST/PATCH /admin/soiling-map`) are master entities too, with the same usage, delete, archive and restore (`GET /admin/area-map` carries both lists as `soilingAreas` and `soilingMap`, so A5 and the correction form need no extra request); a correction finding may carry `soilingAreaId`, checked as in §4.2 rule 5a; the submission detail and CSV carry each finding's `soilingAreaId` and `soilingAreaName`. Defects carry `description`, `severity` (nullable), `ctqCode`, `ctqCategory`; the submission detail and the CSV carry each finding's `defectDescription` and the catalogue columns of doc 02 §8. Each change writes one `audit_log` row and bumps `master_version` when tablets download the entity.
 
-No admin endpoint deletes, voids or updates a submission (AC-14.4): a correction only adds a revision (§8.1), and the database refuses an UPDATE or DELETE anyway (doc 02 §4.1, §4.4). Reading a submission, a photo or the export writes no `audit_log` row; the log records changes.
+Admin and Super Admin can call `DELETE /admin/submissions/{id}` with `X-Requested-With: m100-admin` and a JSON `reason` (1–2000 characters after trimming). It returns `204` for a newly removed submission or a retry, `404` for an unknown ID, and `422` for an invalid reason. A removal records a deletion marker and one `submission.delete` audit entry in the same transaction. The submission is excluded from reports and its detail, revisions and photo endpoints return `404`. The original rows and their idempotency keys are retained.
 
 ### 8.1 Correcting a submission (ADR-024)
 

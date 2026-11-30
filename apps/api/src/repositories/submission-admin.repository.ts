@@ -122,6 +122,8 @@ export interface SubmissionAdminRepository {
   ): Promise<SubmissionRow[]>;
   count(filter: SubmissionFilter, q?: Queryable): Promise<number>;
   findById(id: string, q?: Queryable): Promise<SubmissionRow | null>;
+  /** Records a deletion marker. An existing marker is a successful retry with `deleted: false`. */
+  markDeleted(id: string, tx: Queryable): Promise<{ displayNo: number; deleted: boolean } | null>;
   /** The findings of these submissions, in the order the PSI first tapped them (the tablet history). */
   findings(submissionIds: readonly string[], q?: Queryable): Promise<SubmissionFindingRow[]>;
   /** The photo rows of these submissions, by defect. */
@@ -218,6 +220,25 @@ export class PgSubmissionAdminRepository implements SubmissionAdminRepository {
     return rows[0] ? toRow(rows[0]) : null;
   }
 
+  async markDeleted(
+    id: string,
+    tx: Queryable,
+  ): Promise<{ displayNo: number; deleted: boolean } | null> {
+    const { rows } = await tx.query<{ displayNo: string; deleted: boolean }>(
+      `WITH target AS (
+         SELECT id, display_no FROM submissions WHERE id = $1::uuid
+       ), marked AS (
+         INSERT INTO submission_deletions (submission_id) SELECT id FROM target
+         ON CONFLICT (submission_id) DO NOTHING RETURNING submission_id
+       )
+       SELECT display_no::text AS "displayNo", EXISTS (SELECT 1 FROM marked) AS deleted
+         FROM target`,
+      [id],
+    );
+    const row = rows[0];
+    return row ? { displayNo: Number(row.displayNo), deleted: row.deleted } : null;
+  }
+
   async findings(
     submissionIds: readonly string[],
     q: Queryable = this.db,
@@ -256,7 +277,8 @@ export class PgSubmissionAdminRepository implements SubmissionAdminRepository {
 
   async photo(id: number, q: Queryable = this.db): Promise<SubmissionPhotoRow | null> {
     const { rows } = await q.query<RawPhotoRow>(
-      `SELECT 'original' AS source, ${PHOTO_COLUMNS} FROM submission_photos WHERE id = $1::bigint`,
+      `SELECT 'original' AS source, ${PHOTO_COLUMNS} FROM submission_photos p
+        WHERE id = $1::bigint AND EXISTS (SELECT 1 FROM v_active_submissions s WHERE s.id = p.submission_id)`,
       [id],
     );
     return rows[0] ? toPhotoRow(rows[0]) : null;
