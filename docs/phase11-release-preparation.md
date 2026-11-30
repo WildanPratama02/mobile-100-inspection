@@ -1,6 +1,6 @@
 # Phase 10 + 11: persiapan rilis katalog CTQ / FTW dan area soiling
 
-Status: paket untuk ditinjau dan dipasang operator. Dokumen ini tidak menyatakan bahwa produksi sudah di-upgrade atau katalog produksi sudah dialihkan. Produksi belum menerima rilis Phase 10 (T10.7, langkah server, masih terbuka), jadi satu rilis ini membawa Phase 10 (ADR-026) dan Phase 11 (ADR-027) sekaligus. Dokumen ini menggantikan bagian server `phase10-release-preparation.md`; daftar periksa Phase 10 di sana tetap berlaku dan diulang di bawah.
+Status: **terpasang di produksi 30 November 2026** (rilis `2026.11.30-77ba58c`). Dry run menunjukkan katalog CTQ / FTW sudah tersimpan dan katalog lama sudah diarsipkan sebelumnya (semua tabel katalog tidak berubah, tidak ada yang diarsipkan); impor nyata hanya menambah 18 area soiling dan 28 baris peta soiling (`master_version` 37 → 38), dry run kedua tanpa perubahan, dan tablet uji lulus daftar periksa. Teks di bawah adalah prosedur yang dipakai. Produksi belum menerima rilis Phase 10 (T10.7, langkah server, masih terbuka), jadi satu rilis ini membawa Phase 10 (ADR-026) dan Phase 11 (ADR-027) sekaligus. Dokumen ini menggantikan bagian server `phase10-release-preparation.md`; daftar periksa Phase 10 di sana tetap berlaku dan diulang di bawah.
 
 ## Isi rilis
 

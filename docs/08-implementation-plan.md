@@ -467,7 +467,7 @@ As built: `AreaGrid` / `AreaButton` use the active sorted areas and token-colour
 
 ### T10.7 Reports, regression and switch-over
 - [x] Local regression: 1,686 tests passed (41 conditional skips), 88 tablet and 38 admin browser scenarios passed; typecheck and lint green. Linux release archive, SHA-256 and package verification produced from a clean commit. See `phase10-release-preparation.md` for evidence and the operator runbook.
-- [ ] On the server: `upgrade.sh`, then at a shift change `import-master --mapping defect-mapping-ctq.xlsx --archive-missing --dry-run`, then for real; a tablet records and submits on the new catalogue; old submissions still open in the admin app with their photos.
+- [x] On the server: `upgrade.sh`, then at a shift change `import-master --mapping defect-mapping-ctq.xlsx --archive-missing --dry-run`, then for real; a tablet records and submits on the new catalogue; old submissions still open in the admin app with their photos. Done with the Phase 11 release (30 Nov 2026): the dry run showed the CTQ / FTW catalogue already stored and the old one already archived (every catalogue table unchanged, nothing to archive).
 
 ## Phase 11 — Soiling area of contamination and over-cement findings (ADR-027) · Planned 28 Nov 2026
 
@@ -510,4 +510,4 @@ As built: the event `DEFECT` carries an optional `soilingAreaId` (tablet only, n
 
 ### T11.6 Regression and release
 - [x] `pnpm test`, `pnpm e2e`, `pnpm typecheck`, `pnpm lint`; `pnpm release`. Commit `bed555f`: shared 243, admin 60, API 975 (40 conditional skips), web 436, deploy 28 (1 skip); 89 tablet and 40 admin browser scenarios. Release from a clean commit with SHA-256 and package checks (migrations 0001–0010, the workbook with `Soiling Areas`, no secrets, Linux argon2, LF scripts). Production has not received Phase 10 yet, so this one release carries Phase 10 and 11: operator runbook `phase11-release-preparation.md` (it replaces the server part of `phase10-release-preparation.md`).
-- [ ] On the server: `upgrade.sh` (migrations 0009 and 0010), then at a shift change `import-master --mapping defect-mapping-ctq.xlsx --archive-missing --dry-run` (18 soiling areas, 28 soiling map rows besides the catalogue counts of T10.7), then for real; the acceptance checks of T10.7 and of the runbook (340.01 at TOE CAP and VAMP, SUBMIT PO, admin detail, exports).
+- [x] On the server: `upgrade.sh` (migrations 0009 and 0010), then at a shift change `import-master --mapping defect-mapping-ctq.xlsx --archive-missing --dry-run` (18 soiling areas, 28 soiling map rows besides the catalogue counts of T10.7), then for real; the acceptance checks of T10.7 and of the runbook (340.01 at TOE CAP and VAMP, SUBMIT PO, admin detail, exports). Done 30 Nov 2026 with release `2026.11.30-77ba58c`: the import inserted 18 soiling areas and 28 soiling map rows (`master_version` 37 → 38), a second dry run changed nothing, and the test tablet passed the acceptance checks.
