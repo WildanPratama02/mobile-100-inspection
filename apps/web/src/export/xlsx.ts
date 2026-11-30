@@ -6,6 +6,7 @@
 import writeXlsxFile, { type Cell, type Row, type SheetData } from 'write-excel-file/browser';
 import { APP_NAME, formatDate } from '@m100/shared';
 import {
+  exportCtqText,
   exportDefectText,
   correctionMark,
   NO_DEFECT_TEXT,
@@ -63,10 +64,18 @@ function summary(report: ExportReport): SheetData {
   rows.push(
     [],
     [filled('Defect Findings List')],
-    head(['No', 'Defect', 'Severity', 'Qty', '% of QTY INSPECTION']),
+    head(['No', 'Defect', 'Severity', 'Qty', '% of QTY INSPECTION', 'CTQ', 'Area Soiling']),
   );
   if (report.defects.length === 0) {
-    rows.push([cell(null), cell(NO_DEFECT_TEXT), cell(null), cell(null), cell(null)]);
+    rows.push([
+      cell(null),
+      cell(NO_DEFECT_TEXT),
+      cell(null),
+      cell(null),
+      cell(null),
+      cell(null),
+      cell(null),
+    ]);
   } else {
     for (const d of report.defects) {
       rows.push([
@@ -75,6 +84,8 @@ function summary(report: ExportReport): SheetData {
         cell(d.classification ?? '–'),
         count(d.qty),
         rate(d.rate),
+        { ...cell(exportCtqText(d)), wrap: true },
+        { ...cell(d.soilingArea ?? '–'), wrap: true },
       ]);
     }
   }
@@ -86,7 +97,15 @@ export async function toXlsx(report: ExportReport): Promise<Blob> {
     {
       sheet: SUMMARY_SHEET,
       data: summary(report),
-      columns: [{ width: 40 }, { width: 42 }, { width: 13 }, { width: 10 }, { width: 22 }],
+      columns: [
+        { width: 40 },
+        { width: 42 },
+        { width: 13 },
+        { width: 10 },
+        { width: 22 },
+        { width: 30 },
+        { width: 22 },
+      ],
     },
   ]).toBlob();
   return new Blob([blob], { type: XLSX_TYPE });

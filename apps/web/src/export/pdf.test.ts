@@ -99,7 +99,7 @@ describe('toPdf (FR-12)', () => {
     for (const d of REPORT.defects) expect(text).toContain(d.name);
     expect(text).toContain('VAMP, TOE BOX');
     expect(text).toContain('CRITICAL');
-    // A six-column table: the sixth is the per-defect share of QTY INSPECTION.
+    // The table includes the per-defect share of QTY INSPECTION.
     expect(pdf).toContain('(3,3%)');
   });
 
@@ -193,22 +193,24 @@ describe('toPdf (FR-12)', () => {
   });
 });
 
-it('prints FTW code, threshold and CTQ in the PDF', async () => {
+it('prints CTQ and Area Soiling in separate PDF columns', async () => {
   const pdf = await pdfText({
     ...REPORT,
     defects: [
       {
         ...REPORT.defects[0]!,
-        defectId: '320.01',
-        name: 'WRONG STITCH LENGTH',
-        description: 'not 9-10 stitches/inch',
-        ctqCode: '51.6',
-        ctqName: 'Stitch / Seam appearance',
+        defectId: '340.01',
+        name: 'UPPER APPEARANCE : CONTAMINATION',
+        description: '<2 dots, <2mm',
+        classification: 'MINOR',
+        ctqCode: '51.4',
+        ctqName: 'Soiling',
+        soilingArea: 'TOE CAP',
       },
     ],
   });
   const text = drawn(pdf);
-  expect(text).toContain('320.01 WRONG STITCH LENGTH');
-  expect(text).toContain('not 9-10 stitches/inch');
-  expect(text).toContain('51.6 Stitch / Seam appearance');
+  expect(text).toContain('% of QTY INSPECTION CTQ Area Soiling');
+  expect(text).toContain('340.01 UPPER APPEARANCE : CONTAMINATION <2 dots, <2mm MINOR');
+  expect(text).toMatch(/\d,\d% 51\.4 Soiling TOE CAP/);
 });

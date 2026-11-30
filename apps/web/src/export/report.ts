@@ -213,6 +213,7 @@ export function correctedExport({
       subAreaId: f.subAreaId,
       familyId: f.familyId,
       defectId: f.defectId,
+      ...(f.soilingAreaId ? { soilingAreaId: f.soilingAreaId } : {}),
       qty: f.qty,
       firstRecordedAt: f.firstRecordedAt,
     })),
@@ -236,10 +237,20 @@ export function correctedExport({
     destination: c.destination,
     orderQty: c.orderQty,
   };
-  return buildReport(submission, po, mapping, blobs, {
-    revisionNo: correction.revisionNo,
-    correctedAt: correction.correctedAt,
-  });
+  const soilingAreaNames = new Map<string, string>();
+  for (const f of c.findings) {
+    if (f.soilingAreaId && f.soilingAreaName) {
+      soilingAreaNames.set(f.soilingAreaId, f.soilingAreaName);
+    }
+  }
+  return buildReport(
+    submission,
+    po,
+    mapping,
+    blobs,
+    { revisionNo: correction.revisionNo, correctedAt: correction.correctedAt },
+    soilingAreaNames,
+  );
 }
 
 function buildReport(
@@ -248,6 +259,7 @@ function buildReport(
   mapping: MappingIndex,
   photoBlobs: Pick<OutboxPhotoRow, 'defectId' | 'blob'>[],
   correction: ExportReport['correction'],
+  soilingAreaNames?: ReadonlyMap<string, string>,
 ): ExportReport {
   const state = stateOf(submission);
   const blobOf = new Map(photoBlobs.map((p) => [p.defectId, p.blob]));
@@ -363,7 +375,12 @@ function buildReport(
       classification: row.classification,
       areas: areaLabels(row.areaIds, mapping),
       ...(row.soilingAreaId
-        ? { soilingArea: mapping.soilingArea(row.soilingAreaId)?.name ?? row.soilingAreaId }
+        ? {
+            soilingArea:
+              soilingAreaNames?.get(row.soilingAreaId) ??
+              mapping.soilingArea(row.soilingAreaId)?.name ??
+              row.soilingAreaId,
+          }
         : {}),
       qty: row.qty,
       rate: share(row.qty),
@@ -393,16 +410,12 @@ function buildReport(
   };
 }
 
-/** Catalogue identity and threshold travel together in both export formats. */
+/** The defect name with its catalogue code and threshold where available. */
 export function exportDefectText(defect: ExportDefect): string {
-  // ADR-027: "… CONTAMINATION — TOE CAP" (doc 05 §11.3a).
-  const name = defect.soilingArea ? `${defect.name} — ${defect.soilingArea}` : defect.name;
-  if (!/^\d/.test(defect.defectId)) return name;
-  return [
-    defect.defectId + ' ' + name,
-    defect.description,
-    [defect.ctqCode, defect.ctqName].filter(Boolean).join(' '),
-  ]
-    .filter(Boolean)
-    .join('\n');
+  if (!/^\d/.test(defect.defectId)) return defect.name;
+  return [`${defect.defectId} ${defect.name}`, defect.description].filter(Boolean).join('\n');
+}
+
+export function exportCtqText(defect: ExportDefect): string {
+  return [defect.ctqCode, defect.ctqName].filter(Boolean).join(' ') || '–';
 }

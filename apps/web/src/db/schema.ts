@@ -135,6 +135,8 @@ export interface CorrectedSubmission {
     subAreaId: string;
     familyId: string;
     defectId: DefectId;
+    soilingAreaId?: string;
+    soilingAreaName?: string;
     qty: number;
     firstRecordedAt: string;
     defectName: string;

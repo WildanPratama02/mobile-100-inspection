@@ -625,7 +625,7 @@ describe('soiling areas in the exports (ADR-027, doc 05 §11.3a)', () => {
       [4, '320.01', null, 3],
     ]);
     expect(exportDefectText(report.defects[0]!).split('\n')[0]).toBe(
-      '340.01 UPPER APPEARANCE : CONTAMINATION (Stains, printing mark) — TOE CAP',
+      '340.01 UPPER APPEARANCE : CONTAMINATION (Stains, printing mark)',
     );
     expect(exportDefectText(report.defects[3]!).split('\n')[0]).toBe('320.01 WRONG STITCH LENGTH');
     expect(report.photos.map((p) => [p.defectId, p.no])).toEqual([
