@@ -2,7 +2,13 @@
  * S6b — the soiling area modal (doc 05 §11.3a, ADR-027): opens on a tap of a defect whose sub-area and CTQ have
  * soiling areas. A soiling area records one finding with it; BATAL, the back gesture or a tap outside record nothing.
  */
-import type { AreaMapEntry, Defect, RecordedDefect, SoilingArea } from '@m100/shared';
+import {
+  sumDefectQty,
+  type AreaMapEntry,
+  type Defect,
+  type RecordedDefect,
+  type SoilingArea,
+} from '@m100/shared';
 import { Overlay } from '../app/Overlay';
 import { Button, CountBadge, Dialog } from '../ui';
 import './screens.css';
@@ -30,13 +36,15 @@ export function SoilingDialog({
     .filter(Boolean)
     .join(' · ');
   const countOf = (soilingAreaId: string) =>
-    defects.filter(
-      (d) =>
-        d.areaId === entry.areaId &&
-        d.subAreaId === entry.subAreaId &&
-        d.defectId === entry.defectId &&
-        d.soilingAreaId === soilingAreaId,
-    ).length;
+    sumDefectQty(
+      defects.filter(
+        (d) =>
+          d.areaId === entry.areaId &&
+          d.subAreaId === entry.subAreaId &&
+          d.defectId === entry.defectId &&
+          d.soilingAreaId === soilingAreaId,
+      ),
+    );
   return (
     <Overlay onDismiss={onClose}>
       <Dialog title={name} onClose={onClose} wide className="soiling">

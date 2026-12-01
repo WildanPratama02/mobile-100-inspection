@@ -20,6 +20,8 @@ import {
   recordDefect,
   noDefectMax,
   replay,
+  setDefectQty,
+  setFindingQty,
   setNoDefect,
   setQtyInspection,
   setReworkApproved,
@@ -129,6 +131,20 @@ class Tablet {
 
 /** Qty Inspection, Qty A-Grade, Qty Defect, Qty B-Grade. */
 const quantities = (t: SessionTotals) => [t.qtyInspection, t.qtyAGrade, t.qtyDefect, t.qtyBGrade];
+
+it('keeps the pair when changing finding quantities and removes one unit per active UNDO', () => {
+  const tablet = new Tablet(PO, 'TAPPED').bGrade().defect('D035');
+  const finding = tablet.state.recorded[0]!;
+  for (const event of setFindingQty(tablet.state, finding.seq!, 5)!) tablet.push(event);
+  expect(tablet.totals).toMatchObject({ qtyInspection: 0, qtyDefect: 5, qtyBGrade: 5 });
+  tablet.undo().end();
+  expect(tablet.totals).toMatchObject({ qtyInspection: 1, qtyDefect: 4, qtyBGrade: 4 });
+  for (const event of setDefectQty(tablet.state, finding, 2, tablet.po)!) tablet.push(event);
+  expect(tablet.totals).toMatchObject({ qtyInspection: 1, qtyDefect: 2, qtyBGrade: 2 });
+  expect(replay(tablet.events, 'TAPPED')).toEqual(tablet.state);
+  for (const event of setFindingQty(tablet.state, finding.seq!, 0)!) tablet.push(event);
+  expect(tablet.totals).toMatchObject({ qtyInspection: 0, qtyDefect: 0, qtyBGrade: 0 });
+});
 
 describe('correcting recorded defects', () => {
   it('moves the inspection type of a whole pair and removes it when its last finding is deleted', () => {

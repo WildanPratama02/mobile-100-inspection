@@ -160,6 +160,13 @@ for (const { layout, width, height } of LAYOUTS) {
     await editor.getByRole('button', { name: 'SIMPAN' }).click();
     await expect(page.getByText('Defect diperbarui.')).toBeVisible();
     await manage.click();
+    await editor.getByRole('button', { name: 'Ubah QTY DEFECT' }).click();
+    const findingQty = page.getByRole('dialog', { name: 'Ubah QTY DEFECT' });
+    await findingQty.getByRole('button', { name: 'HAPUS', exact: true }).click();
+    await findingQty.getByRole('button', { name: '2', exact: true }).click();
+    await findingQty.getByRole('button', { name: 'SIMPAN' }).click();
+    await expect(page.getByRole('button', { name: 'Ubah Qty B-Grade' })).toContainText('2');
+    await manage.click();
     await editor.getByRole('button', { name: 'HAPUS DEFECT' }).click();
     const confirmation = page.getByRole('alertdialog', { name: 'Hapus temuan defect?' });
     await expect(confirmation).toContainText('B-GRADE');

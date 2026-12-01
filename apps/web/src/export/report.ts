@@ -130,23 +130,15 @@ export interface SealedExportInput {
 
 /**
  * The session state a sealed submission describes, so the report figures come from the same `totals` as Home
- * (ADR-022 decision 7). Findings are expanded back into taps in their order, which `findings` groups again into
- * exactly the submitted findings; no inspection is active at SUBMIT PO.
+ * (ADR-022 decision 7). Keep the quantities from the submitted findings; no inspection is active at SUBMIT PO.
  */
 function stateOf(submission: SubmissionRequest): SessionState {
   const { counts } = submission;
   const tapped = counts.noDefect !== undefined;
-  const recorded: RecordedDefect[] = submission.findings.flatMap((f) =>
-    Array.from({ length: f.qty }, () => ({
-      inspectionType: f.inspectionType,
-      areaId: f.areaId,
-      subAreaId: f.subAreaId,
-      familyId: f.familyId,
-      defectId: f.defectId,
-      ...(f.soilingAreaId ? { soilingAreaId: f.soilingAreaId } : {}),
-      at: f.firstRecordedAt,
-    })),
-  );
+  const recorded: RecordedDefect[] = submission.findings.map(({ firstRecordedAt, ...finding }) => ({
+    ...finding,
+    at: firstRecordedAt,
+  }));
   return {
     ...emptySession(tapped ? 'TAPPED' : 'ENTERED'),
     counts: { rework: counts.rework, bGrade: counts.bGrade },

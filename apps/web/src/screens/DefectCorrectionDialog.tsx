@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import {
+  findingQty,
+  formatCount,
   formatTime,
   type AreaMapEntry,
   type DefectReplacement,
@@ -9,9 +11,13 @@ import {
   type RecordedDefect,
 } from '@m100/shared';
 import { Overlay } from '../app/Overlay';
-import { Button, Dialog, Notice } from '../ui';
+import { Button, Dialog, Notice, NumberPad, StatRow } from '../ui';
 
 type EditableDefect = RecordedDefect & { seq: number };
+
+type Correction =
+  | { type: 'CORRECT_DEFECT'; replacement: DefectReplacement | null }
+  | { type: 'SET_FINDING_QTY'; qty: number };
 
 interface Props {
   row: DefectRow;
@@ -19,7 +25,7 @@ interface Props {
   activeSeq?: number;
   mapping: MappingIndex;
   onClose: () => void;
-  onApply: (seq: number, replacement: DefectReplacement | null) => Promise<boolean>;
+  onApply: (seq: number, correction: Correction) => Promise<boolean>;
 }
 
 function entryKey(entry: AreaMapEntry): string {
@@ -52,6 +58,7 @@ export function DefectCorrectionDialog(props: Props) {
 function CorrectionForm({
   matching,
   selected,
+  row,
   recorded,
   activeSeq,
   mapping,
@@ -68,7 +75,9 @@ function CorrectionForm({
   const [choice, setChoice] = useState(currentEntry);
   const [type, setType] = useState(selected.inspectionType);
   const [soiling, setSoiling] = useState(selected.soilingAreaId ?? '');
-  const [deleting, setDeleting] = useState(false);
+  const [step, setStep] = useState<'edit' | 'delete' | 'qty'>('edit');
+  const currentQty = findingQty(recorded, selected);
+  const [digits, setDigits] = useState(String(currentQty));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -89,15 +98,23 @@ function CorrectionForm({
   );
   const closesPair = !siblings && selected.inspectionSeq !== activeSeq;
   const nameOf = (defectId: string) => mapping.defect(defectId)?.name ?? defectId;
+  const deleting = step === 'delete';
+  const changingQty = step === 'qty';
+  const qty = digits === '' ? null : Number(digits);
+  const reducing = qty !== null && qty < currentQty;
+  const goTo = (next: typeof step) => {
+    setError('');
+    setStep(next);
+  };
   const close = () => {
     if (!busy) onClose();
   };
 
-  const save = async (replacement: DefectReplacement | null) => {
+  const save = async (correction: Correction) => {
     setBusy(true);
     setError('');
     try {
-      if (await onApply(selected.seq, replacement)) return;
+      if (await onApply(selected.seq, correction)) return;
       setError('Data inspeksi sudah berubah. Buka kembali temuan ini.');
     } catch {
       setError('Perubahan gagal disimpan. Buka kembali temuan dan coba lagi.');
@@ -108,7 +125,13 @@ function CorrectionForm({
   return (
     <Overlay onDismiss={close}>
       <Dialog
-        title={deleting ? 'Hapus temuan defect?' : 'Ubah atau hapus defect'}
+        title={
+          deleting
+            ? 'Hapus temuan defect?'
+            : changingQty
+              ? 'Ubah QTY DEFECT'
+              : 'Ubah atau hapus defect'
+        }
         onClose={close}
         wide
         role={deleting ? 'alertdialog' : 'dialog'}
@@ -117,12 +140,41 @@ function CorrectionForm({
           <>
             <p className="dialog__text">
               {nameOf(selected.defectId)} · {selected.inspectionType}
+              {selected.qty && selected.qty > 1 ? ` · ${formatCount(selected.qty)} temuan` : ''}
             </p>
             {closesPair ? (
               <p className="dialog__text">
                 Ini temuan terakhir pada pasangan ini. Menghapusnya juga menghapus satu pasangan{' '}
                 {selected.inspectionType}.
               </p>
+            ) : null}
+          </>
+        ) : changingQty ? (
+          <>
+            <p className="dialog__text">
+              {nameOf(selected.defectId)} · {selected.inspectionType} ·{' '}
+              {mapping.subArea(selected.subAreaId)?.name ?? selected.subAreaId}
+              {selected.soilingAreaId
+                ? ` · ${mapping.soilingArea(selected.soilingAreaId)?.name ?? selected.soilingAreaId}`
+                : ''}
+            </p>
+            <NumberPad
+              label="Jumlah temuan"
+              min={0}
+              value={digits}
+              unit="TEMUAN"
+              onChange={busy ? undefined : setDigits}
+            />
+            {qty !== null && qty !== currentQty ? (
+              <p className="dialog__text">
+                Total pada baris ini setelah disimpan {formatCount(row.qty + qty - currentQty)}.
+              </p>
+            ) : null}
+            {reducing ? (
+              <Notice tone="warning">
+                Temuan terbaru yang cocok akan dikurangi. Pasangan yang sudah selesai ikut terhapus
+                jika temuan terakhirnya dihapus.
+              </Notice>
             ) : null}
           </>
         ) : (
@@ -140,6 +192,7 @@ function CorrectionForm({
                       {i + 1}. {defect.inspectionType} ·{' '}
                       {mapping.subArea(defect.subAreaId)?.name ?? defect.subAreaId} ·{' '}
                       {formatTime(defect.at)}
+                      {defect.qty && defect.qty > 1 ? ` · ${formatCount(defect.qty)} temuan` : ''}
                     </option>
                   ))}
                 </select>
@@ -228,20 +281,44 @@ function CorrectionForm({
                 </select>
               </label>
             ) : null}
+            <StatRow
+              label="QTY DEFECT"
+              value={formatCount(currentQty)}
+              onClick={
+                busy || changed
+                  ? undefined
+                  : () => {
+                      setDigits(String(currentQty));
+                      goTo('qty');
+                    }
+              }
+            />
           </div>
         )}
         {error ? <Notice tone="danger">{error}</Notice> : null}
         <div className="dialog__actions defect-correction__actions">
-          <Button disabled={busy} onClick={deleting ? () => setDeleting(false) : close}>
+          <Button disabled={busy} onClick={step === 'edit' ? close : () => goTo('edit')}>
             BATAL
           </Button>
           {deleting ? (
-            <Button variant="danger" disabled={busy} onClick={() => void save(null)}>
+            <Button
+              variant="danger"
+              disabled={busy}
+              onClick={() => void save({ type: 'CORRECT_DEFECT', replacement: null })}
+            >
               HAPUS
+            </Button>
+          ) : changingQty ? (
+            <Button
+              variant={reducing ? 'danger' : 'primary'}
+              disabled={busy || qty === null || qty === currentQty}
+              onClick={() => qty !== null && void save({ type: 'SET_FINDING_QTY', qty })}
+            >
+              {reducing ? 'HAPUS DAN SIMPAN' : 'SIMPAN'}
             </Button>
           ) : (
             <>
-              <Button variant="danger" disabled={busy} onClick={() => setDeleting(true)}>
+              <Button variant="danger" disabled={busy} onClick={() => goTo('delete')}>
                 HAPUS DEFECT
               </Button>
               <Button
@@ -250,12 +327,15 @@ function CorrectionForm({
                 onClick={() =>
                   entry &&
                   void save({
-                    areaId: entry.areaId,
-                    subAreaId: entry.subAreaId,
-                    familyId: entry.familyId,
-                    defectId: entry.defectId,
-                    inspectionType: type,
-                    ...(soiling ? { soilingAreaId: soiling } : {}),
+                    type: 'CORRECT_DEFECT',
+                    replacement: {
+                      areaId: entry.areaId,
+                      subAreaId: entry.subAreaId,
+                      familyId: entry.familyId,
+                      defectId: entry.defectId,
+                      inspectionType: type,
+                      ...(soiling ? { soilingAreaId: soiling } : {}),
+                    },
                   })
                 }
               >

@@ -198,6 +198,7 @@ export type SessionEvent = SessionEventBase &
     /** ADR-027: `soilingAreaId` is the soiling area chosen in the modal; absent for a defect that offers none. */
     | ({ type: 'DEFECT'; soilingAreaId?: string } & AreaMapEntry)
     | { type: 'CORRECT_DEFECT'; defectSeq: number; replacement: DefectReplacement | null }
+    | { type: 'RESIZE_FINDING'; defectSeq: number; qty: number }
     | { type: 'END' }
     | { type: 'UNDO' }
     /** SIMPAN in the QTY INSPECTION dialog (FR-15); the last one is the session's Qty Inspection. */

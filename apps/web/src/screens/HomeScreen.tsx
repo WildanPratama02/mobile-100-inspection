@@ -22,6 +22,7 @@ import {
   formatRate,
   formatTime,
   missingPhotos,
+  sumDefectQty,
   takesPhotos,
   totals,
   type Classification,
@@ -589,17 +590,22 @@ export function HomeScreen({
           activeSeq={active?.startedSeq}
           mapping={mapping}
           onClose={close}
-          onApply={async (defectSeq, replacement) => {
+          onApply={async (defectSeq, correction) => {
             const result = await tap(po.po, {
-              type: 'CORRECT_DEFECT',
+              ...correction,
               sessionId: open.sessionId,
               expectedLastSeq: open.expectedLastSeq,
               defectSeq,
-              replacement,
             });
             if (!result) return false;
             close();
-            toast(replacement ? 'Defect diperbarui.' : 'Defect dihapus.');
+            toast(
+              correction.type === 'SET_FINDING_QTY'
+                ? 'Qty Defect diperbarui.'
+                : correction.replacement
+                  ? 'Defect diperbarui.'
+                  : 'Defect dihapus.',
+            );
             return true;
           }}
         />
@@ -678,7 +684,7 @@ function PoRowItem({ po, session, selected, onSelect, onLongPress }: PoRowItemPr
       <POListItem
         po={po.po}
         sub={`${po.model} · ${po.destination}`}
-        count={session?.state.recorded.length ?? 0}
+        count={sumDefectQty(session?.state.recorded ?? [])}
         live={active ? `Inspeksi berjalan · ${active.type}` : undefined}
         selected={selected}
         onClick={onSelect}

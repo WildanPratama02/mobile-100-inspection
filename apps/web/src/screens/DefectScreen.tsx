@@ -15,6 +15,7 @@ import {
   emptySession,
   findingsOf,
   formatCount,
+  sumDefectQty,
   type AreaMapEntry,
   type Classification,
   type InspectionType,
@@ -189,7 +190,7 @@ export function DefectScreen({ po, balance }: DefectScreenProps) {
   const end = () =>
     run({ type: 'END' }, ({ before }) => {
       go(NO_PATH);
-      toast(`Inspeksi selesai. ${before.active?.defects.length ?? 0} defect tercatat`);
+      toast(`Inspeksi selesai. ${sumDefectQty(before.active?.defects ?? [])} defect tercatat`);
     });
 
   const undo = () =>

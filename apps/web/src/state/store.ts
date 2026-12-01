@@ -22,6 +22,7 @@ import {
   noDefect,
   recordDefect,
   setDefectQty,
+  setFindingQty,
   setNoDefect,
   setQtyInspection,
   setReworkApproved,
@@ -86,6 +87,7 @@ export type TapCommand =
       replacement: DefectReplacement | null;
     })
   | (CorrectionTarget & { type: 'SET_DEFECT_QTY'; entry: DefectReplacement; qty: number })
+  | (CorrectionTarget & { type: 'SET_FINDING_QTY'; defectSeq: number; qty: number })
   | { type: 'END' }
   | { type: 'UNDO' };
 
@@ -244,7 +246,7 @@ const LOGGED_OUT: UserData = {
 
 function toPayload(
   state: SessionState,
-  command: Exclude<TapCommand, { type: 'SET_DEFECT_QTY' }>,
+  command: Exclude<TapCommand, { type: 'SET_DEFECT_QTY' | 'SET_FINDING_QTY' }>,
   po: PoRow,
 ): SessionEventPayload | null {
   switch (command.type) {
@@ -532,7 +534,9 @@ export function createAppStore(
           const payloads =
             command.type === 'SET_DEFECT_QTY'
               ? setDefectQty(state, command.entry, command.qty, listed)
-              : [toPayload(state, command, listed)].filter((payload) => payload !== null);
+              : command.type === 'SET_FINDING_QTY'
+                ? setFindingQty(state, command.defectSeq, command.qty)
+                : [toPayload(state, command, listed)].filter((payload) => payload !== null);
           if (!payloads?.length) return null;
 
           const changedDefects = new Map<number, DefectId | undefined>();

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
   defaultMapping,
+  findings,
   formatPartial,
   type AreaMapEntry,
   type Classification,
@@ -1329,7 +1330,7 @@ describe('SUBMIT PO (FR-11, doc 05 §13)', () => {
 });
 
 describe('ALL DEFECT per soiling area (ADR-027)', () => {
-  it('lists one row per defect and soiling area in the defect ranking; the rows share the one photo', async () => {
+  it('edits Qty Defect for one soiling area while keeping the other area and one shared photo', async () => {
     await store.getState().addPo(PO, null);
     render(
       <MappingContext.Provider value={soilingCatalogue}>
@@ -1368,5 +1369,48 @@ describe('ALL DEFECT per soiling area (ADR-027)', () => {
     expect(within(rows[0]!).getByRole('button', { name: 'Foto wajib' })).toBeInTheDocument();
     expect(within(rows[1]!).getByRole('button', { name: 'Foto wajib' })).toBeInTheDocument();
     expect(screen.getByText('2 foto belum ada.')).toBeInTheDocument();
+
+    const editQty = async (qty: string, reducing = false) => {
+      fireEvent.click(screen.getByRole('button', { name: /^Ubah atau hapus defect .*TOE CAP$/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Ubah QTY DEFECT' }));
+      const dialog = within(screen.getByRole('dialog', { name: 'Ubah QTY DEFECT' }));
+      fireEvent.click(dialog.getByRole('button', { name: 'HAPUS' }));
+      fireEvent.click(dialog.getByRole('button', { name: qty }));
+      expect(dialog.getByText(`Total pada baris ini setelah disimpan ${qty}.`)).toBeVisible();
+      fireEvent.click(
+        dialog.getByRole('button', { name: reducing ? 'HAPUS DAN SIMPAN' : 'SIMPAN' }),
+      );
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    };
+    await editQty('4');
+    expect(stat('Qty Defect')).toBe('7');
+    expect(stat('INSPECTION REWORK QTY')).toBe('1');
+    await editQty('1', true);
+    expect(stat('Qty Defect')).toBe('4');
+    expect(stat('INSPECTION REWORK QTY')).toBe('1');
+
+    const photo = { blob: new Blob(['photo']), sha256: 'photo-hash' };
+    await act(async () => {
+      await store.getState().savePhoto(PO.po, '340.01', photo);
+      await store.getState().savePhoto(PO.po, '320.01', photo);
+    });
+    await tap(PO.po, END);
+    const reloaded = createAppStore(db);
+    await reloaded.getState().hydrate();
+    const session = reloaded.getState().sessions[PO.po]!;
+    expect(findings(session.state).filter(({ defectId }) => defectId === '340.01')).toEqual([
+      expect.objectContaining({ soilingAreaId: 'S06', qty: 1 }),
+      expect.objectContaining({ soilingAreaId: 'S05', qty: 1 }),
+    ]);
+
+    const po = reloaded.getState().pos.find(({ po }) => po === PO.po)!;
+    const item = await reloaded.getState().submitPo(PO.po, soilingCatalogue);
+    const photoBlobs = await listOutboxPhotos(db, item.submissionUuid);
+    const report = sealedExport({ po, item, mapping: soilingCatalogue, photoBlobs });
+    expect(report.defects.filter(({ defectId }) => defectId === '340.01')).toEqual([
+      expect.objectContaining({ soilingArea: 'VAMP', qty: 1 }),
+      expect.objectContaining({ soilingArea: 'TOE CAP', qty: 1 }),
+    ]);
+    expect(report.photos.filter(({ defectId }) => defectId === '340.01')).toHaveLength(1);
   });
 });

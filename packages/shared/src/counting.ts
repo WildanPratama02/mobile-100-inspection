@@ -47,6 +47,8 @@ export interface RecordedDefect extends AreaMapEntry {
   /** Event identities present on findings replayed from the open session. */
   seq?: number;
   inspectionSeq?: number;
+  /** A tap starts with one finding. A Home quantity correction can change its number of occurrences. */
+  qty?: number;
 }
 
 /** The REWORK or B-GRADE inspection in progress, with the defects recorded in it so far. */
@@ -240,10 +242,12 @@ export function correctDefect(
     : null;
 }
 
+type IdentifiedDefect = RecordedDefect & { seq: number; inspectionSeq: number };
+
 /** Quantity editing in Home targets the same mapped defect and soiling area. */
-function matchingDefects(state: SessionState, entry: DefectReplacement) {
-  return state.recorded.filter(
-    (defect) =>
+function matchingDefects(recorded: readonly RecordedDefect[], entry: DefectReplacement) {
+  return recorded.filter(
+    (defect): defect is IdentifiedDefect =>
       defect.seq !== undefined &&
       defect.inspectionSeq !== undefined &&
       defect.inspectionType === entry.inspectionType &&
@@ -255,11 +259,50 @@ function matchingDefects(state: SessionState, entry: DefectReplacement) {
   );
 }
 
+export function sumDefectQty(recorded: readonly RecordedDefect[]): number {
+  return recorded.reduce((sum, defect) => sum + (defect.qty ?? 1), 0);
+}
+
+export function findingQty(recorded: readonly RecordedDefect[], entry: DefectReplacement): number {
+  return sumDefectQty(matchingDefects(recorded, entry));
+}
+
+/** Qty Defect is the number of findings. Increases stay on the selected pair. */
+export function setFindingQty(
+  state: SessionState,
+  defectSeq: number,
+  qty: number,
+): SessionEventPayload[] | null {
+  if (!Number.isSafeInteger(qty) || qty < 0) return null;
+  const selected = state.recorded.find((defect) => defect.seq === defectSeq);
+  if (selected?.inspectionSeq === undefined) return null;
+  const matching = matchingDefects(state.recorded, selected);
+  const change = qty - sumDefectQty(matching);
+  if (change === 0) return null;
+  if (change < 0) return removeFindingQty(matching.reverse(), -change);
+  return [{ type: 'RESIZE_FINDING', defectSeq, qty: (selected.qty ?? 1) + change }];
+}
+
+function removeFindingQty(newestFirst: readonly IdentifiedDefect[], qty: number) {
+  const events: SessionEventPayload[] = [];
+  for (const defect of newestFirst) {
+    const current = defect.qty ?? 1;
+    if (qty < current) {
+      events.push({ type: 'RESIZE_FINDING', defectSeq: defect.seq, qty: current - qty });
+      break;
+    }
+    events.push({ type: 'CORRECT_DEFECT', defectSeq: defect.seq, replacement: null });
+    qty -= current;
+    if (qty === 0) break;
+  }
+  return events;
+}
+
 export function defectQty(state: SessionState, entry: DefectReplacement): number {
-  const matching = matchingDefects(state, entry);
+  const matching = matchingDefects(state.recorded, entry);
   return entry.inspectionType === 'REWORK'
     ? new Set(matching.map((defect) => defect.inspectionSeq)).size
-    : matching.length;
+    : sumDefectQty(matching);
 }
 
 export function defectQtyMax(state: SessionState, po: PoQuantities, current: number): number {
@@ -281,15 +324,15 @@ export function setDefectQty(
   if (qty === current || qty > defectQtyMax(state, po, current)) return null;
 
   if (qty < current) {
-    const matching = matchingDefects(state, entry).reverse();
+    const matching = matchingDefects(state.recorded, entry).reverse();
     const removeCount = current - qty;
-    let removed = matching.slice(0, removeCount);
-    if (entry.inspectionType === 'REWORK') {
-      const pairs = new Set(
-        [...new Set(matching.map((defect) => defect.inspectionSeq))].slice(0, removeCount),
-      );
-      removed = state.recorded.filter((defect) => pairs.has(defect.inspectionSeq));
-    }
+    if (entry.inspectionType === 'B-GRADE') return removeFindingQty(matching, removeCount);
+    const pairs = new Set(
+      [...new Set(matching.map((defect) => defect.inspectionSeq))].slice(0, removeCount),
+    );
+    const removed = state.recorded.filter(
+      (defect) => defect.inspectionSeq !== undefined && pairs.has(defect.inspectionSeq),
+    );
     return removed.map((defect) => ({
       type: 'CORRECT_DEFECT',
       defectSeq: defect.seq!,
@@ -422,6 +465,12 @@ export function applyEvent(state: SessionState, event: SessionEvent): SessionSta
     }
     case 'CORRECT_DEFECT':
       return applyDefectCorrection(state, event.defectSeq, event.replacement);
+    case 'RESIZE_FINDING': {
+      const defect = state.recorded.find((item) => item.seq === event.defectSeq);
+      return defect && Number.isSafeInteger(event.qty) && event.qty > 0
+        ? applyDefectCorrection(state, event.defectSeq, defect, event.qty)
+        : state;
+    }
     case 'END':
       if (!active) return state;
       return { ...state, active: null, undo: null };
@@ -442,6 +491,7 @@ function applyDefectCorrection(
   state: SessionState,
   defectSeq: number,
   replacement: DefectReplacement | null,
+  qty?: number,
 ): SessionState {
   const original = state.recorded.find((defect) => defect.seq === defectSeq);
   if (original?.inspectionSeq === undefined) return state;
@@ -454,7 +504,18 @@ function applyDefectCorrection(
     if (defect.seq !== defectSeq) {
       return [type === inspectionType ? defect : { ...defect, inspectionType: type }];
     }
-    return replacement ? [{ ...replacement, at: defect.at, seq: defectSeq, inspectionSeq }] : [];
+    const correctedQty = qty ?? defect.qty;
+    return replacement
+      ? [
+          {
+            ...replacement,
+            at: defect.at,
+            seq: defectSeq,
+            inspectionSeq,
+            ...(correctedQty === undefined ? {} : { qty: correctedQty }),
+          },
+        ]
+      : [];
   });
   const remaining = recorded.filter((defect) => defect.inspectionSeq === inspectionSeq);
   let counts = state.counts;
@@ -488,6 +549,10 @@ function applyUndo(state: SessionState): SessionState {
   switch (state.undo) {
     case 'DEFECT': {
       if (!active) return state;
+      const last = active.defects.at(-1);
+      if (last?.seq !== undefined && last.qty !== undefined && last.qty > 1) {
+        return applyDefectCorrection(state, last.seq, last, last.qty - 1);
+      }
       const defects = active.defects.slice(0, -1);
       return {
         ...state,
@@ -553,7 +618,7 @@ export function findingsOf(defects: readonly RecordedDefect[]): Finding[] {
     );
     const found = byKey.get(key);
     if (found) {
-      found.qty += 1;
+      found.qty += d.qty ?? 1;
     } else {
       byKey.set(key, {
         inspectionType: d.inspectionType,
@@ -562,7 +627,7 @@ export function findingsOf(defects: readonly RecordedDefect[]): Finding[] {
         familyId: d.familyId,
         defectId: d.defectId,
         ...(d.soilingAreaId === undefined ? {} : { soilingAreaId: d.soilingAreaId }),
-        qty: 1,
+        qty: d.qty ?? 1,
         firstRecordedAt: d.at,
       });
     }

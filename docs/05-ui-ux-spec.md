@@ -201,6 +201,8 @@ The Results box has **INSPECTION REWORK QTY** and **Qty B-Grade** editors for bo
 
 ### 8.3 ALL DEFECT
 
+Tap **QTY DEFECT** in the edit dialog to change the number of findings for the selected inspection type, mapped defect and soiling area. The number pad previews the updated row total. Added findings stay on the selected pair. Reductions remove the latest matching findings and remove a completed pair if its last finding is removed.
+
 Each row offers an edit button for the open PO session. If a row contains several findings, select the finding to correct. The dialog can change the mapped defect, area, soiling area or inspection type, and confirms before removing the selected finding. Changing REWORK or B-GRADE changes the type of the whole pair. Removing the last finding of a completed pair also removes that pair from the inspection counts. PSI lv.1 keeps its manually entered Qty Inspection. The photo is discarded when its last finding is removed or changed to another defect.
 
 One `Top5Row` per distinct DEFECT_ID (the reusable component name stays); no five-row limit, with scrolling inside the pane. Each row: number, defect name (exact), classification `Chip`, the areas it was found in (comma-separated, "VAMP, TOE BOX"), quantity, and for PSI lv.2 a photo control. Order and ties: AC-05.1 (quantity; ties by CRITICAL › MAJOR › MINOR, then first recorded).
