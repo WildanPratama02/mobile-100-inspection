@@ -280,7 +280,29 @@ export function setFindingQty(
   const change = qty - sumDefectQty(matching);
   if (change === 0) return null;
   if (change < 0) return removeFindingQty(matching.reverse(), -change);
-  return [{ type: 'RESIZE_FINDING', defectSeq, qty: (selected.qty ?? 1) + change }];
+  return [resizeFinding(defectSeq, selected, (selected.qty ?? 1) + change)];
+}
+
+function resizeFinding(
+  defectSeq: number,
+  entry: DefectReplacement,
+  qty: number,
+): SessionEventPayload {
+  const { areaId, subAreaId, familyId, defectId, inspectionType, soilingAreaId } = entry;
+  // Release cd66ce5 recognizes CORRECT_DEFECT when replaying sessions after a rollback.
+  return {
+    type: 'CORRECT_DEFECT',
+    defectSeq,
+    replacement: {
+      areaId,
+      subAreaId,
+      familyId,
+      defectId,
+      inspectionType,
+      ...(soilingAreaId ? { soilingAreaId } : {}),
+    },
+    qty,
+  };
 }
 
 function removeFindingQty(newestFirst: readonly IdentifiedDefect[], qty: number) {
@@ -288,7 +310,7 @@ function removeFindingQty(newestFirst: readonly IdentifiedDefect[], qty: number)
   for (const defect of newestFirst) {
     const current = defect.qty ?? 1;
     if (qty < current) {
-      events.push({ type: 'RESIZE_FINDING', defectSeq: defect.seq, qty: current - qty });
+      events.push(resizeFinding(defect.seq, defect, current - qty));
       break;
     }
     events.push({ type: 'CORRECT_DEFECT', defectSeq: defect.seq, replacement: null });
@@ -464,13 +486,9 @@ export function applyEvent(state: SessionState, event: SessionEvent): SessionSta
       };
     }
     case 'CORRECT_DEFECT':
-      return applyDefectCorrection(state, event.defectSeq, event.replacement);
-    case 'RESIZE_FINDING': {
-      const defect = state.recorded.find((item) => item.seq === event.defectSeq);
-      return defect && Number.isSafeInteger(event.qty) && event.qty > 0
-        ? applyDefectCorrection(state, event.defectSeq, defect, event.qty)
-        : state;
-    }
+      if (event.qty !== undefined && (!Number.isSafeInteger(event.qty) || event.qty < 1))
+        return state;
+      return applyDefectCorrection(state, event.defectSeq, event.replacement, event.qty);
     case 'END':
       if (!active) return state;
       return { ...state, active: null, undo: null };

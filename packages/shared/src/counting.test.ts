@@ -135,7 +135,15 @@ const quantities = (t: SessionTotals) => [t.qtyInspection, t.qtyAGrade, t.qtyDef
 it('keeps the pair when changing finding quantities and removes one unit per active UNDO', () => {
   const tablet = new Tablet(PO, 'TAPPED').bGrade().defect('D035');
   const finding = tablet.state.recorded[0]!;
-  for (const event of setFindingQty(tablet.state, finding.seq!, 5)!) tablet.push(event);
+  const events = setFindingQty(tablet.state, finding.seq!, 5)!;
+  expect(events).toEqual([
+    expect.objectContaining({
+      type: 'CORRECT_DEFECT',
+      qty: 5,
+      replacement: { ...entry('D035'), inspectionType: 'B-GRADE' },
+    }),
+  ]);
+  for (const event of events) tablet.push(event);
   expect(tablet.totals).toMatchObject({ qtyInspection: 0, qtyDefect: 5, qtyBGrade: 5 });
   tablet.undo().end();
   expect(tablet.totals).toMatchObject({ qtyInspection: 1, qtyDefect: 4, qtyBGrade: 4 });
