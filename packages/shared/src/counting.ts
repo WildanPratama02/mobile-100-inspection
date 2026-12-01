@@ -63,7 +63,7 @@ export interface ActiveInspection {
  * What UNDO would do now (FR-08); each kind has its own toast (doc 05 §11.4). `TAPPED` only: NO_DEFECT takes back
  * one tapped pair, SET_NO_DEFECT a set total (back to the total before it, ADR-023).
  */
-export type UndoKind = 'DEFECT' | 'INSPECTION' | 'NO_DEFECT' | 'SET_NO_DEFECT';
+export type UndoKind = 'DEFECT' | 'DEFECT_END' | 'INSPECTION' | 'NO_DEFECT' | 'SET_NO_DEFECT';
 
 /** One step of the NO DEFECT run (`TAPPED`): a NO DEFECT tap, or a set total with the total before it (ADR-023). */
 export type NoDefectStep = { kind: 'TAP' } | { kind: 'SET'; before: number };
@@ -89,6 +89,11 @@ export interface SessionState {
   recorded: readonly RecordedDefect[];
   /** `null` when UNDO is disabled. */
   undo: UndoKind | null;
+  /**
+   * ADR-029: the PSI lv.2 inspection its own defect tap just ended, which UNDO reopens; present only while
+   * `undo` is `'DEFECT_END'`.
+   */
+  ended?: ActiveInspection;
 }
 
 export function emptySession(mode: CountingMode): SessionState {
@@ -221,6 +226,10 @@ export function recordDefect(
   soilingAreaId?: string,
 ): SessionEventPayload | null {
   if (!state.active) return null;
+  // ADR-029: PSI lv.2 records one defect per inspection, and that tap ends it. An inspection that already holds
+  // defects (an older app version) takes no more; END INSPECTION ends it.
+  const tapped = state.mode === 'TAPPED';
+  if (tapped && state.active.defects.length > 0) return null;
   const { areaId, subAreaId, familyId, defectId } = entry;
   return {
     type: 'DEFECT',
@@ -229,6 +238,7 @@ export function recordDefect(
     familyId,
     defectId,
     ...(soilingAreaId ? { soilingAreaId } : {}),
+    ...(tapped ? { end: true as const } : {}),
   };
 }
 
@@ -267,20 +277,60 @@ export function findingQty(recorded: readonly RecordedDefect[], entry: DefectRep
   return sumDefectQty(matchingDefects(recorded, entry));
 }
 
-/** Qty Defect is the number of findings. Increases stay on the selected pair. */
+/**
+ * Qty Defect is the number of findings. `ENTERED`: increases stay on the selected pair. `TAPPED` (ADR-029, one
+ * defect per inspection): each added finding is a new completed pair of the row's inspection type with that defect,
+ * up to `findingQtyMax`, and not while an inspection is active.
+ */
 export function setFindingQty(
   state: SessionState,
   defectSeq: number,
   qty: number,
+  po?: PoQuantities,
 ): SessionEventPayload[] | null {
   if (!Number.isSafeInteger(qty) || qty < 0) return null;
   const selected = state.recorded.find((defect) => defect.seq === defectSeq);
   if (selected?.inspectionSeq === undefined) return null;
   const matching = matchingDefects(state.recorded, selected);
-  const change = qty - sumDefectQty(matching);
+  const current = sumDefectQty(matching);
+  const change = qty - current;
   if (change === 0) return null;
   if (change < 0) return removeFindingQty(matching.reverse(), -change);
-  return [resizeFinding(defectSeq, selected, (selected.qty ?? 1) + change)];
+  if (state.mode !== 'TAPPED') {
+    return [resizeFinding(defectSeq, selected, (selected.qty ?? 1) + change)];
+  }
+  const max = po ? findingQtyMax(state, defectSeq, po) : null;
+  if (max === null || qty > max) return null;
+  const { areaId, subAreaId, familyId, defectId, inspectionType, soilingAreaId } = selected;
+  const start = startInspection(state, inspectionType)!;
+  const defect: SessionEventPayload = {
+    type: 'DEFECT',
+    areaId,
+    subAreaId,
+    familyId,
+    defectId,
+    ...(soilingAreaId ? { soilingAreaId } : {}),
+  };
+  const events: SessionEventPayload[] = [];
+  for (let added = 0; added < change; added += 1) events.push(start, defect, { type: 'END' });
+  return events;
+}
+
+/**
+ * The highest QTY DEFECT the edit dialog accepts for a finding (ADR-029): `TAPPED` adds pairs, so at most the
+ * pairs still free under the PO's maximum, and none while an inspection is active; `null` (no maximum) in
+ * `ENTERED`.
+ */
+export function findingQtyMax(
+  state: SessionState,
+  defectSeq: number,
+  po: PoQuantities,
+): number | null {
+  if (state.mode !== 'TAPPED') return null;
+  const selected = state.recorded.find((defect) => defect.seq === defectSeq);
+  if (!selected) return null;
+  const current = findingQty(state.recorded, selected);
+  return state.active ? current : defectQtyMax(state, po, current);
 }
 
 function resizeFinding(
@@ -428,6 +478,16 @@ export function setReworkApproved(
  * log) is ignored, so it can never block the session.
  */
 export function applyEvent(state: SessionState, event: SessionEvent): SessionState {
+  const next = foldEvent(state, event);
+  // `ended` lives only as long as UNDO can reopen it (ADR-029).
+  if (next.ended && next.undo !== 'DEFECT_END') {
+    const { ended: _ended, ...rest } = next;
+    return rest;
+  }
+  return next;
+}
+
+function foldEvent(state: SessionState, event: SessionEvent): SessionState {
   const { counts, active } = state;
   switch (event.type) {
     case 'START_REWORK':
@@ -478,6 +538,16 @@ export function applyEvent(state: SessionState, event: SessionEvent): SessionSta
         seq: event.seq,
         inspectionSeq: active.startedSeq,
       };
+      if (event.end) {
+        // ADR-029: the PSI lv.2 defect tap ends its inspection; UNDO may reopen it.
+        return {
+          ...state,
+          active: null,
+          ended: { ...active, defects: [...active.defects, defect] },
+          recorded: [...state.recorded, defect],
+          undo: 'DEFECT_END',
+        };
+      }
       return {
         ...state,
         active: { ...active, defects: [...active.defects, defect] },
@@ -488,7 +558,18 @@ export function applyEvent(state: SessionState, event: SessionEvent): SessionSta
     case 'CORRECT_DEFECT':
       if (event.qty !== undefined && (!Number.isSafeInteger(event.qty) || event.qty < 1))
         return state;
-      return applyDefectCorrection(state, event.defectSeq, event.replacement, event.qty);
+      {
+        const corrected = applyDefectCorrection(
+          state,
+          event.defectSeq,
+          event.replacement,
+          event.qty,
+        );
+        // A correction after an auto-ended inspection makes its reopening stale (ADR-029).
+        return state.undo === 'DEFECT_END' && corrected !== state
+          ? { ...corrected, undo: null }
+          : corrected;
+      }
     case 'END':
       if (!active) return state;
       return { ...state, active: null, undo: null };
@@ -576,6 +657,19 @@ function applyUndo(state: SessionState): SessionState {
         ...state,
         active: { ...active, defects },
         recorded: state.recorded.slice(0, -1),
+        undo: defects.length > 0 ? 'DEFECT' : 'INSPECTION',
+      };
+    }
+    case 'DEFECT_END': {
+      // ADR-029: remove the defect that ended the inspection and make the inspection active again.
+      const ended = state.ended;
+      const last = ended?.defects.at(-1);
+      if (active || !ended || !last) return state;
+      const defects = ended.defects.slice(0, -1);
+      return {
+        ...state,
+        active: { ...ended, defects },
+        recorded: state.recorded.filter((defect) => defect !== last && defect.seq !== last.seq),
         undo: defects.length > 0 ? 'DEFECT' : 'INSPECTION',
       };
     }

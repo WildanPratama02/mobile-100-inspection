@@ -195,8 +195,11 @@ export type SessionEvent = SessionEventBase &
      * so far. Ignored in a PSI lv.1 session, as NO_DEFECT is.
      */
     | { type: 'SET_NO_DEFECT'; qty: number }
-    /** ADR-027: `soilingAreaId` is the soiling area chosen in the modal; absent for a defect that offers none. */
-    | ({ type: 'DEFECT'; soilingAreaId?: string } & AreaMapEntry)
+    /**
+     * ADR-027: `soilingAreaId` is the soiling area chosen in the modal; absent for a defect that offers none.
+     * ADR-029: `end` (PSI lv.2) ends the inspection with this defect, in the same tap.
+     */
+    | ({ type: 'DEFECT'; soilingAreaId?: string; end?: true } & AreaMapEntry)
     | {
         type: 'CORRECT_DEFECT';
         defectSeq: number;
