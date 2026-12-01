@@ -517,7 +517,7 @@ As built: the event `DEFECT` carries an optional `soilingAreaId` (tablet only, n
 A change request of 1 Dec 2026 (ADR-028). Spec: ADR-028; PRD v0.13 (FR-18, FR-14.9, AC-14.9–14.11, AC-18.1–18.6), doc 02 v2.7 (§3.8, §5.2, §7), doc 03 v0.9 (§4.2, §4.12, §5.1), doc 04 v2.7 (§3.5, §8.3, A21) and `04-openapi.yaml` 2.7.0, doc 05 v0.9 (§8.1, §14a S10, §20.7 A8, U26) are written in T12.1. One branch, one migration (`0013`), one release. Order: T12.0 → T12.1 → T12.2 → T12.3 → T12.4 / T12.5 → T12.6.
 
 ### T12.0 Green branch before the change
-- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` green on the branch; counts recorded here.
+- [x] `pnpm typecheck`, `pnpm lint`, `pnpm format:check` green on 1 Dec 2026 (commit 43cbcef). Unit tests: deploy 29 (1 skipped), shared 246, admin 60, API 985 (40 conditional skips), web 445. In the full `pnpm test` run, `multipart.spec.ts` (98 photos in a 100 MB body) failed once with `write ENOBUFS` (Windows socket buffers under the parallel Jest load) and passed 12 of 12 when run alone; the web suite was then run on its own.
 
 ### T12.1 Docs (ADR-028)
 - [x] ADR-028 written and accepted; in the index.
