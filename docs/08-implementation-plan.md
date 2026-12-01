@@ -561,3 +561,20 @@ As built: `apps/admin/src/screens/Shas.tsx` (route `/admin/shas`, menu item SHAS
 - [x] `pnpm release` from the clean commit `778dcad`: `release/m100-2026.12.01-778dcad.tar.gz` (13.4 MB, SHA-256 `f04812c3c7aca26c67df618a32135707bb6a0542f346203c3b498a3baa281ce5`, written to `.sha256` beside it) with migrations 0001–0013, `Mapping_PO_SHAS.csv`, `phase12-release-preparation.md` (now copied by `deploy/build-release.mjs`), the pdf.js worker and standard fonts, Linux argon2 only, LF scripts, no `.env` or secrets.
 - [x] Operator runbook `phase12-release-preparation.md` written (Bahasa Indonesia). It names the commits after production release `2026.11.30-77ba58c` that the same package carries (migrations 0011 and 0012 among them).
 - [ ] On the server (operator), per the runbook: `upgrade.sh` (migration 0013), then in the admin app A8 the import of `Mapping_PO_SHAS.csv` (dry run, then apply) and the upload of the 143 PDFs; acceptance on the test tablet (LIHAT SHAS online, then offline).
+
+## Phase 13 — PSI lv.2: one defect per inspection (ADR-029) · Planned 1 Dec 2026
+
+A change request of 1 Dec 2026 (ADR-029). Tablet only: no migration, no API change. Spec: ADR-029; PRD v0.14 (FR-06.6, FR-07.3, FR-08, AC-06.3, AC-06.4), doc 03 v0.10 (§4.2), doc 05 v0.10 (§8.1, §11.2, §11.4, §15, U27).
+
+### T13.1 Docs
+- [x] ADR-029, PRD v0.14, doc 03 v0.10, doc 05 v0.10, `CLAUDE.md`.
+
+### T13.2 Counting engine (`packages/shared`)
+- [ ] Vitest: in `TAPPED` a defect tap ends the inspection (one event, the pair in Qty Inspection, `active` null); UNDO reopens it without the defect; a second UNDO cancels the start; a second defect in an inspection that already holds one is refused; a session stored before ADR-029 (several defects, END) replays to the same state; `ENTERED` is unchanged; `setFindingQty` in `TAPPED` adds pairs up to the maximum and is refused while an inspection is active.
+
+### T13.3 Tablet
+- [ ] Vitest: the Defect screen of PSI lv.2 ends the inspection on the defect tap (also after the soiling modal), shows "Inspeksi selesai. 1 defect tercatat", the hint "Pilih 1 defect; inspeksi selesai otomatis."; UNDO reopens; PSI lv.1 unchanged. The QTY DEFECT number pad of PSI lv.2 stops at the maximum.
+- [ ] Playwright: the PSI lv.2 scenarios that recorded several defects per inspection record one per inspection; one scenario checks tap → ended → UNDO → reopened.
+
+### T13.4 Regression
+- [ ] `pnpm test`, `pnpm e2e`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check`.

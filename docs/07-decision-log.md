@@ -31,6 +31,7 @@ Each entry records one decision: the situation, what was decided, and what it co
 | 025 | Production server is Linux (CentOS Stream 10, Nginx, systemd); Windows server and Caddy superseded (amends 015, 016) | Accepted | 26 Nov 2026 |
 | 027 | Soiling area of contamination and over-cement findings: master data per sub-area and CTQ, a required choice in a modal on the tablet, one finding per defect and soiling area, photo per defect (amends 026, FR-07) | Accepted | 28 Nov 2026 |
 | 026 | adidas CTQ / FTW defect catalogue (10 areas, FTW codes, CTQ classifications, categories), legacy map D### → FTW, area buttons instead of the shoe map, layered delete of master data, Super Admin role (amends 009, FR-07, FR-14) | Accepted | 28 Nov 2026 |
+| 029 | PSI lv.2: one defect per inspection; the defect tap ends the inspection, UNDO reopens it; QTY DEFECT in ALL DEFECT adds pairs (amends FR-06, FR-07, FR-08, AC-06.3, ADR-022 decision 8; tablet only) | Accepted | 1 Dec 2026 |
 | 028 | SHAS per PO: mapping PO → Service Identifier → PDF kept by admins, PDFs in the photo store, the tablet caches the PDFs of its listed POs and shows them in an in-app viewer from the Home info strip (adds FR-18) | Accepted | 1 Dec 2026 |
 
 ---
@@ -633,3 +634,23 @@ Submissions sealed before this ADR show "–" for Rework and Approved and the fi
 - New API endpoints for the tablet (two reads) and the admin app (list, PO lookup, import, upload, view, delete); a new error code `SHAS_NOT_FOUND`.
 - The tablet stores PDFs: with 20 MB per file and the few customers of one PO list, typically a few MB to some tens of MB. The new dependency `pdfjs-dist` (6.5.438) adds about 2.4 MB to the precached app (pdf.js, its worker and its standard fonts, so the viewer works offline). Its WebAssembly image decoders stay off, because they would need a weaker Content-Security-Policy.
 - `reference/mapping/Mapping_PO_SHAS.csv` is committed as the first load; it holds customer company names, no personal names.
+
+## ADR-029 — PSI lv.2: one defect per inspection
+
+**Status:** accepted, 1 Dec 2026 (product owner). Amends FR-06, FR-07.3, FR-08, AC-06.3, AC-07.2, ADR-022 decision 8 (END INSPECTION needs a finding) for PSI lv.2, and the QTY DEFECT edit in ALL DEFECT of commit 27e3456 for PSI lv.2. Tablet only: no migration, no API or payload change. Work: doc 08 Phase 13.
+
+**Context.** A PSI lv.2 inspection (REWORK or B-GRADE) is one pair. Until now the PSI could record several defects on it and ended it with END INSPECTION. The owner wants one defect per pair for PSI lv.2: the pair's defect is the reason it is reworked or downgraded, and one tap less per pair speeds the line.
+
+**Decision.**
+
+1. **PSI lv.2 only** (counting mode `TAPPED`, ADR-021). PSI lv.1 (`ENTERED`) keeps several defects per inspection and END INSPECTION as before.
+2. **The defect tap ends the inspection.** In an active REWORK / B-GRADE inspection without a defect, tapping a defect (after choosing the soiling area, ADR-027, where the defect has a soiling list) records the finding and ends the inspection in the same tap: one event `DEFECT{…, end: true}`, one IndexedDB write (NFR-05). The pair counts in Qty Inspection at once, as after END INSPECTION (ADR-021). The screen returns to "no active inspection"; toast "Inspeksi selesai. 1 defect tercatat".
+3. **UNDO** right after that tap reopens the inspection without its defect ("Defect terakhir dibatalkan"), so the PSI can tap the right defect; a second UNDO cancels the start, as before (FR-08). This is the one case where UNDO reaches an ended inspection.
+4. **A second defect in one inspection is refused** for PSI lv.2. An inspection that already holds defects (recorded by an older app version in a session open during the update) keeps them, takes no new one and is ended with END INSPECTION as before. Its findings stay valid and are submitted as they are (owner, 1 Dec 2026).
+5. **END INSPECTION** stays on the screen for both levels; for PSI lv.2 it is enabled only in the case of decision 4. The PSI lv.2 hint of an inspection without a defect becomes "Pilih 1 defect; inspeksi selesai otomatis."
+6. **QTY DEFECT in ALL DEFECT** (PSI lv.2, owner option a): raising the number adds **pairs**, each a completed inspection of the row's type with that one defect, up to the PO's maximum (partial quantity, else Qty Order, ADR-021), as the INSPECTION REWORK QTY / Qty B-Grade editors on Home do; refused while an inspection is active. Lowering it removes the newest matching findings and a pair whose last finding goes, as before.
+7. **Tablet only.** The API and the database do not check the number of defects per inspection: a submission carries aggregated findings, older sessions and queued submissions must still be accepted, and an admin correction (ADR-024) may still record what really happened.
+
+**Consequences.**
+- `packages/shared`: the `DEFECT` event gains an optional `end`; `recordDefect` sets it and refuses a second defect in `TAPPED`; the reducer ends the inspection and remembers it so UNDO can reopen it; `setFindingQty` adds pairs in `TAPPED`. Sessions without the flag replay exactly as before.
+- Playwright scenarios of PSI lv.2 that recorded several defects per inspection record one per inspection instead.
