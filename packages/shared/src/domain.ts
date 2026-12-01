@@ -55,6 +55,13 @@ export interface Po {
   crd: string | null;
 }
 
+/** A sealed submission's contribution to the remaining quantity of a PO. */
+export interface PoInspection {
+  submissionUuid: string;
+  sealedAt: string;
+  qtyInspection: number;
+}
+
 /** PO PARTIAL (ADR-013): partial number (1 = P1) and its quantity. */
 export interface PoPartial {
   number: number;
@@ -190,6 +197,7 @@ export type SessionEvent = SessionEventBase &
     | { type: 'SET_NO_DEFECT'; qty: number }
     /** ADR-027: `soilingAreaId` is the soiling area chosen in the modal; absent for a defect that offers none. */
     | ({ type: 'DEFECT'; soilingAreaId?: string } & AreaMapEntry)
+    | { type: 'CORRECT_DEFECT'; defectSeq: number; replacement: DefectReplacement | null }
     | { type: 'END' }
     | { type: 'UNDO' }
     /** SIMPAN in the QTY INSPECTION dialog (FR-15); the last one is the session's Qty Inspection. */
@@ -199,6 +207,11 @@ export type SessionEvent = SessionEventBase &
   );
 
 export type SessionEventType = SessionEvent['type'];
+
+export type DefectReplacement = AreaMapEntry & {
+  inspectionType: InspectionType;
+  soilingAreaId?: string;
+};
 
 /** A REWORK or B-GRADE inspection, derived from the events; `endedAt` is `null` while active. */
 export interface Inspection {

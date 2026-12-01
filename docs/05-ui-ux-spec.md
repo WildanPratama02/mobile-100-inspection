@@ -179,7 +179,9 @@ Home and the Inspection screen show **BALANCE CHECKING** for the selected PO. Th
 
 Stacked: the info strip wraps to two rows; the PO list becomes a horizontal strip of `POListItem`s (each ≥ 44 px high) with the + at the end; the results box becomes a 2-column grid; the bottom row becomes a fixed `BottomBar` with INSPECTION and SUBMIT PO, and the two export buttons move into a row above the results. HAPUS DATA DEFECT stays a full-width row under INSPECTION and SUBMIT PO.
 
-The Results box also has **INSPECTION REWORK QTY**, read-only `counts.rework` (REWORK starts, minus UNDO of the start), and **REWORK AND APPROVED**, a tappable `StatRow` opening S5c for both levels. The approval row is disabled while no PO is selected, or while rework is 0 and the entered value is valid (empty or 0); show "Belum ada inspeksi REWORK." then. A not-valid value keeps the row tappable, also at 0 rework, so the PSI can open the number pad and save 0 or empty (§8.2). Empty shows "—" / "Ketuk untuk isi" when enabled and is sent as 0. An entered value stays visible even when not valid, with `tone="bad"` and the warning in §15; never clamp it after UNDO. These rows add no term to the existing counting formulas or rates (ADR-022).
+The Results box has **INSPECTION REWORK QTY** and **Qty B-Grade** editors for both levels before SUBMIT PO. End the active inspection to edit quantities. Choose an Area, Defect and Area Soiling where applicable, then enter the corrected count for that selection on the `NumberPad`. The dialog previews the new total. Each added unit records a completed pair with the chosen defect, up to the available quantity in the PO or partial. Reducing REWORK removes the latest matching pairs and all their findings. Reducing B-GRADE removes the latest matching findings and removes a pair when its final finding is removed. Any photo still used by another finding stays with the PO.
+
+**REWORK AND APPROVED** opens S5c for both levels. The approval row is disabled while no PO is selected, or while rework is 0 and the entered value is valid (empty or 0); show "Belum ada inspeksi REWORK." then. A not-valid value keeps the row tappable, also at 0 rework, so the PSI can open the number pad and save 0 or empty (§8.2). Empty shows "—" / "Ketuk untuk isi" when enabled and is sent as 0. An entered value stays visible even when not valid, with `tone="bad"` and the warning in §15; never clamp it after UNDO or a REWORK quantity correction.
 
 ### 8.2 States
 
@@ -198,6 +200,8 @@ The Results box also has **INSPECTION REWORK QTY**, read-only `counts.rework` (R
 | **Offline** | Offline chip in the header. Nothing on Home is disabled; S4's PO search needs a connection (8.4). |
 
 ### 8.3 ALL DEFECT
+
+Each row offers an edit button for the open PO session. If a row contains several findings, select the finding to correct. The dialog can change the mapped defect, area, soiling area or inspection type, and confirms before removing the selected finding. Changing REWORK or B-GRADE changes the type of the whole pair. Removing the last finding of a completed pair also removes that pair from the inspection counts. PSI lv.1 keeps its manually entered Qty Inspection. The photo is discarded when its last finding is removed or changed to another defect.
 
 One `Top5Row` per distinct DEFECT_ID (the reusable component name stays); no five-row limit, with scrolling inside the pane. Each row: number, defect name (exact), classification `Chip`, the areas it was found in (comma-separated, "VAMP, TOE BOX"), quantity, and for PSI lv.2 a photo control. Order and ties: AC-05.1 (quantity; ties by CRITICAL › MAJOR › MINOR, then first recorded).
 
@@ -552,7 +556,7 @@ Exact texts beyond those quoted above, so that the coding agent does not invent 
 | NO DEFECT dialog (S6a) | Title NO DEFECT (A-Grade) / Jumlah pasang tanpa defect / Maksimum {max} pasang / Melebihi maksimum {max} pasang / BATAL / SIMPAN |
 | NO DEFECT total saved (toast) | No Defect diubah menjadi {n} |
 | Photo required | Foto wajib |
-| Rework count row (read-only) | INSPECTION REWORK QTY |
+| Rework count row | INSPECTION REWORK QTY |
 | Rework approval row and dialog title | REWORK AND APPROVED |
 | Rework approval helper | `Pasang rework yang sudah diperbaiki dan lolos inspeksi ulang (maks. <INSPECTION REWORK QTY>)` |
 | Rework approval disabled at 0 rework (stored value empty or 0; invalid value keeps row and pad enabled) | Belum ada inspeksi REWORK. |

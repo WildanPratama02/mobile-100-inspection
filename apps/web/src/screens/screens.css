@@ -341,8 +341,42 @@
   border-radius: var(--radius-md);
   background: var(--surface);
 }
-.home__dlist > :last-child .m100-t5 {
+.home__defect-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding-right: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+.home__defect-row .m100-t5,
+.home__dlist > :last-child {
   border-bottom: 0;
+}
+.home__defect-row > button {
+  min-width: var(--tap-min);
+}
+.defect-correction__fields {
+  display: grid;
+  gap: var(--space-3);
+}
+.defect-correction__fields label {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.defect-correction__fields select {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap-min);
+  padding: var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.defect-correction__actions {
+  flex-wrap: wrap;
 }
 .home__photo-notice {
   margin-top: var(--space-2);

@@ -252,12 +252,41 @@ export function appendEvent(
   payload: SessionEventPayload,
   at: string,
 ): Promise<EventRow> {
-  return db.transaction('rw', db.sessions, db.events, async () => {
+  return appendEvents(db, username, sessionId, [payload], at).then(([event]) => event!);
+}
+
+/** An entire Home correction is committed together with any photos it makes obsolete. */
+export function appendEvents(
+  db: M100Db,
+  username: string,
+  sessionId: string,
+  payloads: readonly SessionEventPayload[],
+  at: string,
+  correction?: { expectedLastSeq: number; discardPhotos: readonly DefectId[] },
+): Promise<EventRow[]> {
+  const tables = correction?.discardPhotos.length
+    ? [db.sessions, db.events, db.photos]
+    : [db.sessions, db.events];
+  return db.transaction('rw', tables, async () => {
     await requireOpenSession(db, username, sessionId);
     const last = await eventsOf(db, sessionId).last();
-    const event: EventRow = { ...payload, sessionId, seq: (last?.seq ?? 0) + 1, at, username };
-    await db.events.add(event);
-    return event;
+    const lastSeq = last?.seq ?? 0;
+    if (correction && lastSeq !== correction.expectedLastSeq) {
+      throw new SessionChangedError(sessionId);
+    }
+    const events: EventRow[] = payloads.map((payload, index) => ({
+      ...payload,
+      sessionId,
+      seq: lastSeq + index + 1,
+      at,
+      username,
+    }));
+    if (events.length === 1) await db.events.add(events[0]!);
+    else await db.events.bulkAdd(events);
+    if (correction?.discardPhotos.length) {
+      await db.photos.bulkDelete(correction.discardPhotos.map((id) => [sessionId, id]));
+    }
+    return events;
   });
 }
 

@@ -130,6 +130,48 @@ class Tablet {
 /** Qty Inspection, Qty A-Grade, Qty Defect, Qty B-Grade. */
 const quantities = (t: SessionTotals) => [t.qtyInspection, t.qtyAGrade, t.qtyDefect, t.qtyBGrade];
 
+describe('correcting recorded defects', () => {
+  it('moves the inspection type of a whole pair and removes it when its last finding is deleted', () => {
+    const tablet = new Tablet(PO, 'TAPPED')
+      .noDefect(2)
+      .rework()
+      .defect('D035')
+      .defect('D005')
+      .end();
+    const [first, second] = tablet.state.recorded;
+    tablet.push({
+      type: 'CORRECT_DEFECT',
+      defectSeq: first!.seq!,
+      replacement: { ...entry('D049'), inspectionType: 'B-GRADE' },
+    });
+    expect(tablet.state.counts).toEqual({ rework: 0, bGrade: 1 });
+    expect(findings(tablet.state).map((f) => [f.defectId, f.inspectionType])).toEqual([
+      ['D049', 'B-GRADE'],
+      ['D005', 'B-GRADE'],
+    ]);
+    tablet.push({ type: 'CORRECT_DEFECT', defectSeq: first!.seq!, replacement: null });
+    expect(tablet.state.counts.bGrade).toBe(1);
+    tablet.push({ type: 'CORRECT_DEFECT', defectSeq: second!.seq!, replacement: null });
+    expect(tablet.state.counts).toEqual({ rework: 0, bGrade: 0 });
+    expect(quantities(tablet.totals)).toEqual([2, 2, 0, 0]);
+    expect(replay(tablet.events, 'TAPPED')).toEqual(tablet.state);
+  });
+
+  it('preserves manual quantity and lets UNDO cancel an active pair with no findings', () => {
+    const tablet = new Tablet().qty(2).bGrade().defect('D005');
+    tablet.push({
+      type: 'CORRECT_DEFECT',
+      defectSeq: tablet.state.recorded[0]!.seq!,
+      replacement: null,
+    });
+    expect(tablet.state.active?.defects).toEqual([]);
+    expect(endInspection(tablet.state)).toBeNull();
+    tablet.undo();
+    expect(tablet.state.counts).toEqual({ rework: 0, bGrade: 0 });
+    expect(tablet.state.qtyInspection).toBe(2);
+  });
+});
+
 describe('ADR-019 counting table', () => {
   // Columns: Qty Inspection, Qty A-Grade, Qty Defect, Qty B-Grade.
   it('Qty Inspection is what the PSI entered; with no finding every pair is A-Grade', () => {

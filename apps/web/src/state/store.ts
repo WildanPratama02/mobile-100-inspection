@@ -14,12 +14,14 @@ import {
   applyEvent,
   buildSubmission,
   checkSubmit,
+  correctDefect,
   countingMode,
   emptySession,
   endInspection,
   findings,
   noDefect,
   recordDefect,
+  setDefectQty,
   setNoDefect,
   setQtyInspection,
   setReworkApproved,
@@ -30,6 +32,7 @@ import {
   undo,
   type AreaMapEntry,
   type DefectId,
+  type DefectReplacement,
   type InspectionType,
   type MappingIndex,
   type Po,
@@ -61,6 +64,11 @@ import {
 } from '../db/schema';
 
 /** A tap on Home or the Defect screen (FR-06, FR-07, FR-08). */
+interface CorrectionTarget {
+  sessionId: string;
+  expectedLastSeq: number;
+}
+
 export type TapCommand =
   | { type: 'START'; inspection: InspectionType }
   /** PSI lv.2 only (ADR-021). */
@@ -72,6 +80,12 @@ export type TapCommand =
   | { type: 'SET_REWORK_APPROVED'; qty: number | null }
   /** ADR-027: `soilingAreaId` is the soiling area chosen in S6b. */
   | { type: 'DEFECT'; entry: AreaMapEntry; soilingAreaId?: string }
+  | (CorrectionTarget & {
+      type: 'CORRECT_DEFECT';
+      defectSeq: number;
+      replacement: DefectReplacement | null;
+    })
+  | (CorrectionTarget & { type: 'SET_DEFECT_QTY'; entry: DefectReplacement; qty: number })
   | { type: 'END' }
   | { type: 'UNDO' };
 
@@ -230,7 +244,7 @@ const LOGGED_OUT: UserData = {
 
 function toPayload(
   state: SessionState,
-  command: TapCommand,
+  command: Exclude<TapCommand, { type: 'SET_DEFECT_QTY' }>,
   po: PoRow,
 ): SessionEventPayload | null {
   switch (command.type) {
@@ -246,6 +260,8 @@ function toPayload(
       return setReworkApproved(state, command.qty);
     case 'DEFECT':
       return recordDefect(state, command.entry, command.soilingAreaId);
+    case 'CORRECT_DEFECT':
+      return correctDefect(state, command.defectSeq, command.replacement);
     case 'END':
       return endInspection(state);
     case 'UNDO':
@@ -502,20 +518,71 @@ export function createAppStore(
       tap: (po, command) =>
         serial(async () => {
           const username = requireUser();
-          const { session, state } = requireSession(po);
+          const { session, state, events } = requireSession(po);
+          const correction = 'expectedLastSeq' in command ? command : undefined;
+          if (
+            correction &&
+            (session.id !== correction.sessionId ||
+              (events.at(-1)?.seq ?? 0) !== correction.expectedLastSeq)
+          ) {
+            return null;
+          }
           const listed = get().pos.find((p) => p.po === po);
           if (!listed) throw new Error(`PO ${po} is not in the list`);
-          const payload = toPayload(state, command, listed);
-          if (!payload) return null;
-          const event = await repo.appendEvent(db, username, session.id, payload, now());
-          const after = applyEvent(state, event);
+          const payloads =
+            command.type === 'SET_DEFECT_QTY'
+              ? setDefectQty(state, command.entry, command.qty, listed)
+              : [toPayload(state, command, listed)].filter((payload) => payload !== null);
+          if (!payloads?.length) return null;
+
+          const changedDefects = new Map<number, DefectId | undefined>();
+          for (const payload of payloads) {
+            if (payload.type === 'CORRECT_DEFECT') {
+              changedDefects.set(payload.defectSeq, payload.replacement?.defectId);
+            }
+          }
+          const discardPhotos: DefectId[] = [];
+          if (changedDefects.size > 0) {
+            const remaining = new Set(
+              state.recorded.map((defect) =>
+                defect.seq !== undefined && changedDefects.has(defect.seq)
+                  ? changedDefects.get(defect.seq)
+                  : defect.defectId,
+              ),
+            );
+            const removed = new Set<DefectId>();
+            for (const defect of state.recorded) {
+              if (
+                defect.seq !== undefined &&
+                changedDefects.has(defect.seq) &&
+                !remaining.has(defect.defectId)
+              ) {
+                removed.add(defect.defectId);
+              }
+            }
+            discardPhotos.push(...removed);
+          }
+          const at = now();
+          const saved = correction
+            ? await repo.appendEvents(db, username, session.id, payloads, at, {
+                expectedLastSeq: correction.expectedLastSeq,
+                discardPhotos,
+              })
+            : [await repo.appendEvent(db, username, session.id, payloads[0]!, at)];
+          const after = saved.reduce(applyEvent, state);
           set((s) => {
             const current = s.sessions[po];
             if (!current) return {};
+            let photos = current.photos;
+            if (discardPhotos.length > 0) {
+              const remaining = { ...current.photos };
+              for (const id of discardPhotos) delete remaining[id];
+              photos = remaining;
+            }
             return {
               sessions: {
                 ...s.sessions,
-                [po]: { ...current, events: [...current.events, event], state: after },
+                [po]: { ...current, events: [...current.events, ...saved], state: after, photos },
               },
             };
           });

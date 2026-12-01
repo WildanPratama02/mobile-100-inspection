@@ -15,6 +15,7 @@ import type {
   Classification,
   CountingRule,
   DefectId,
+  DefectReplacement,
   Finding,
   InspectionCounts,
   InspectionType,
@@ -43,12 +44,16 @@ export interface RecordedDefect extends AreaMapEntry {
   /** ADR-027: the soiling area chosen in the modal; absent for a defect that offers none. */
   soilingAreaId?: string;
   at: string;
+  /** Event identities present on findings replayed from the open session. */
+  seq?: number;
+  inspectionSeq?: number;
 }
 
 /** The REWORK or B-GRADE inspection in progress, with the defects recorded in it so far. */
 export interface ActiveInspection {
   type: InspectionType;
   startedAt: string;
+  startedSeq: number;
   defects: readonly RecordedDefect[];
 }
 
@@ -225,6 +230,82 @@ export function recordDefect(
   };
 }
 
+export function correctDefect(
+  state: SessionState,
+  defectSeq: number,
+  replacement: DefectReplacement | null,
+): SessionEventPayload | null {
+  return state.recorded.some((defect) => defect.seq === defectSeq)
+    ? { type: 'CORRECT_DEFECT', defectSeq, replacement }
+    : null;
+}
+
+/** Quantity editing in Home targets the same mapped defect and soiling area. */
+function matchingDefects(state: SessionState, entry: DefectReplacement) {
+  return state.recorded.filter(
+    (defect) =>
+      defect.seq !== undefined &&
+      defect.inspectionSeq !== undefined &&
+      defect.inspectionType === entry.inspectionType &&
+      defect.areaId === entry.areaId &&
+      defect.subAreaId === entry.subAreaId &&
+      defect.familyId === entry.familyId &&
+      defect.defectId === entry.defectId &&
+      defect.soilingAreaId === entry.soilingAreaId,
+  );
+}
+
+export function defectQty(state: SessionState, entry: DefectReplacement): number {
+  const matching = matchingDefects(state, entry);
+  return entry.inspectionType === 'REWORK'
+    ? new Set(matching.map((defect) => defect.inspectionSeq)).size
+    : matching.length;
+}
+
+export function defectQtyMax(state: SessionState, po: PoQuantities, current: number): number {
+  return current + Math.max(0, (po.partial?.qty ?? po.orderQty) - tappedPairs(state));
+}
+
+/**
+ * Build one atomic correction. Extra units are completed pairs with the selected finding. Reductions take
+ * the most recent units first: a finding for B-GRADE, or the whole pair for REWORK.
+ */
+export function setDefectQty(
+  state: SessionState,
+  entry: DefectReplacement,
+  qty: number,
+  po: PoQuantities,
+): SessionEventPayload[] | null {
+  if (state.active || !Number.isSafeInteger(qty) || qty < 0) return null;
+  const current = defectQty(state, entry);
+  if (qty === current || qty > defectQtyMax(state, po, current)) return null;
+
+  if (qty < current) {
+    const matching = matchingDefects(state, entry).reverse();
+    const removeCount = current - qty;
+    let removed = matching.slice(0, removeCount);
+    if (entry.inspectionType === 'REWORK') {
+      const pairs = new Set(
+        [...new Set(matching.map((defect) => defect.inspectionSeq))].slice(0, removeCount),
+      );
+      removed = state.recorded.filter((defect) => pairs.has(defect.inspectionSeq));
+    }
+    return removed.map((defect) => ({
+      type: 'CORRECT_DEFECT',
+      defectSeq: defect.seq!,
+      replacement: null,
+    }));
+  }
+
+  const { inspectionType, ...finding } = entry;
+  const start = startInspection(state, inspectionType)!;
+  const events: SessionEventPayload[] = [];
+  for (let added = current; added < qty; added += 1) {
+    events.push(start, { type: 'DEFECT', ...finding }, { type: 'END' });
+  }
+  return events;
+}
+
 /**
  * END INSPECTION: refused until the active inspection has a finding, also after UNDO of its last finding
  * (AC-06.3, ADR-022 decision 8). `applyEvent` still folds a stored END of an empty inspection from an older
@@ -291,7 +372,7 @@ export function applyEvent(state: SessionState, event: SessionEvent): SessionSta
       return {
         ...state,
         counts: addStarted(counts, type, 1),
-        active: { type, startedAt: event.at, defects: [] },
+        active: { type, startedAt: event.at, startedSeq: event.seq, defects: [] },
         noDefectRun: [],
         undo: 'INSPECTION',
       };
@@ -329,6 +410,8 @@ export function applyEvent(state: SessionState, event: SessionEvent): SessionSta
         ...(soilingAreaId ? { soilingAreaId } : {}),
         inspectionType: active.type,
         at: event.at,
+        seq: event.seq,
+        inspectionSeq: active.startedSeq,
       };
       return {
         ...state,
@@ -337,6 +420,8 @@ export function applyEvent(state: SessionState, event: SessionEvent): SessionSta
         undo: 'DEFECT',
       };
     }
+    case 'CORRECT_DEFECT':
+      return applyDefectCorrection(state, event.defectSeq, event.replacement);
     case 'END':
       if (!active) return state;
       return { ...state, active: null, undo: null };
@@ -351,6 +436,45 @@ export function applyEvent(state: SessionState, event: SessionEvent): SessionSta
       if (event.qty !== null && (!Number.isInteger(event.qty) || event.qty < 0)) return state;
       return { ...state, reworkApproved: event.qty };
   }
+}
+
+function applyDefectCorrection(
+  state: SessionState,
+  defectSeq: number,
+  replacement: DefectReplacement | null,
+): SessionState {
+  const original = state.recorded.find((defect) => defect.seq === defectSeq);
+  if (original?.inspectionSeq === undefined) return state;
+
+  const { inspectionSeq, inspectionType } = original;
+  const type = replacement?.inspectionType ?? inspectionType;
+  const active = state.active?.startedSeq === inspectionSeq ? state.active : null;
+  const recorded = state.recorded.flatMap((defect) => {
+    if (defect.inspectionSeq !== inspectionSeq) return [defect];
+    if (defect.seq !== defectSeq) {
+      return [type === inspectionType ? defect : { ...defect, inspectionType: type }];
+    }
+    return replacement ? [{ ...replacement, at: defect.at, seq: defectSeq, inspectionSeq }] : [];
+  });
+  const remaining = recorded.filter((defect) => defect.inspectionSeq === inspectionSeq);
+  let counts = state.counts;
+  if (type !== inspectionType) {
+    counts = addStarted(addStarted(counts, inspectionType, -1), type, 1);
+  } else if (!active && remaining.length === 0) {
+    counts = addStarted(counts, inspectionType, -1);
+  }
+
+  return {
+    ...state,
+    counts,
+    recorded,
+    ...(active
+      ? {
+          active: { ...active, type, defects: remaining },
+          undo: remaining.length > 0 ? 'DEFECT' : 'INSPECTION',
+        }
+      : {}),
+  };
 }
 
 /**

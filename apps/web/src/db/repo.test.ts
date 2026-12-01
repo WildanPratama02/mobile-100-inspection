@@ -1,6 +1,6 @@
 import type { DefectId, Po } from '@m100/shared';
 import { Dexie } from 'dexie';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as repo from './repo';
 import {
   createDb,
@@ -85,6 +85,36 @@ describe('events', () => {
     expect(await repo.listEvents(db, A.username, s.id)).toEqual([
       { type: 'DEFECT', ...entry, sessionId: s.id, seq: 1, at: AT, username: A.username },
     ]);
+  });
+
+  it('rolls back a quantity correction if its photo cleanup fails', async () => {
+    const session = await repo.openSession(db, A, '0903359388', AT);
+    const entry = { areaId: 'A01', subAreaId: 'S01', familyId: 'F01', defectId: 'D001' } as const;
+    const original = await repo.appendEvents(
+      db,
+      A.username,
+      session.id,
+      [{ type: 'START_REWORK' }, { type: 'DEFECT', ...entry }, { type: 'END' }],
+      AT,
+    );
+    await repo.putPhoto(db, A.username, photo(session.id, 'hash'));
+    const cleanup = vi.spyOn(db.photos, 'bulkDelete').mockRejectedValueOnce(new Error('disk full'));
+    try {
+      await expect(
+        repo.appendEvents(
+          db,
+          A.username,
+          session.id,
+          [{ type: 'CORRECT_DEFECT', defectSeq: 2, replacement: null }],
+          LATER,
+          { expectedLastSeq: 3, discardPhotos: [entry.defectId] },
+        ),
+      ).rejects.toThrow('disk full');
+      expect(await repo.listEvents(db, A.username, session.id)).toEqual(original);
+      expect(await db.photos.count()).toBe(1);
+    } finally {
+      cleanup.mockRestore();
+    }
   });
 
   it('writes only into the PSI’s own open session', async () => {
