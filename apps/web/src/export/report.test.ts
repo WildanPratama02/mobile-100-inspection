@@ -27,13 +27,21 @@ interface ExportInput {
   auth: Auth;
   mapping: MappingIndex;
   sealedAt?: string;
+  previousBalance?: number;
 }
 
 /**
  * Seals the session into an outbox item exactly like SUBMIT PO (`buildSubmission`), then builds the report from
  * it with `sealedExport`: the exports only ever describe a sealed submission (doc 03 §4.6).
  */
-function exportReport({ po, session, auth, mapping, sealedAt }: ExportInput): ExportReport {
+function exportReport({
+  po,
+  session,
+  auth,
+  mapping,
+  sealedAt,
+  previousBalance,
+}: ExportInput): ExportReport {
   const state = session?.state ?? emptySession(countingMode(auth.level));
   // A PSI lv.1 session can only be sealed with QTY INSPECTION entered (doc 05 §13.1); an empty one sends 0.
   const sealable =
@@ -76,6 +84,7 @@ function exportReport({ po, session, auth, mapping, sealedAt }: ExportInput): Ex
     item,
     mapping,
     photoBlobs: photos.map(({ defectId, blob }) => ({ defectId, blob })),
+    previousBalance,
   });
 }
 
@@ -250,6 +259,7 @@ describe('exportReport (FR-12)', () => {
       ['INSPEKTOR', 'DEWI CONTOH (PSI lv.2)'],
       ['FACTORY/CELL', 'F3-10'],
       ['DATE INSPECTION', '19 Okt 2026'],
+      ['BALANCE CHECKING', '10.002'],
     ]);
     expect(report.psiName).toBe('DEWI CONTOH (PSI lv.2)');
     expect(report.info.map(([label]) => label)).not.toContain('DICETAK');
@@ -325,6 +335,7 @@ describe('exportReport (FR-12)', () => {
       { label: 'Pairs Not Reworkable & Not Shippable (B&C Grade)', value: 1 },
       { label: 'Balance Rework', value: 1 },
       { label: 'Balance Qty', value: 9972 },
+      { label: 'Balance Checking', value: 9972 },
     ]);
   });
 
@@ -332,6 +343,14 @@ describe('exportReport (FR-12)', () => {
     const po = { ...PO, partial: { number: 1, qty: 1200 } };
     const report = exportReport(input(new Taps().qtyInspection(), { po }));
     expect(report.summary).toContainEqual({ label: 'Offered Lot Qty', value: 1200 });
+    expect(report.summary).toContainEqual({ label: 'Balance Qty', value: 1170 });
+  });
+
+  it('subtracts the submitted Qty Inspection from the previous PO balance', () => {
+    const po = { ...PO, partial: { number: 2, qty: 1200 } };
+    const report = exportReport(input(new Taps().qtyInspection(), { po, previousBalance: 9500 }));
+    expect(report.info).toContainEqual(['BALANCE CHECKING', '9.470']);
+    expect(report.summary).toContainEqual({ label: 'Balance Checking', value: 9470 });
     expect(report.summary).toContainEqual({ label: 'Balance Qty', value: 1170 });
   });
 
@@ -376,6 +395,7 @@ describe('exportReport (FR-12)', () => {
         1,
         0,
         1,
+        9972,
         9972,
       ]);
     });
@@ -423,7 +443,7 @@ describe('exportReport (FR-12)', () => {
       expect(report.results.map((r) => r.value)).toEqual([10002, 2, 1, 5, 0, 0, 0, 0, 0]);
       expect(report.kpi.map((r) => r.value)).toEqual([2, 0, 0, 0, 0, 0, 0, 0]);
       expect(report.summary.slice(4).map((row) => row.value)).toEqual([
-        10002, 2, 0, 0, 0, 0, 0, 1, 0,
+        10002, 2, 0, 0, 0, 0, 0, 1, 0, 10000,
       ]);
       // Not 3 / 2 and 2 / 2: the rows agree with Defect % (0,0%).
       expect(report.defects.map((d) => [d.defectId, d.qty, d.rate])).toEqual([
@@ -460,7 +480,7 @@ describe('exportReport (FR-12)', () => {
     expect(report.results.map((r) => r.value)).toEqual([10002, 9, 1, 3, 7, 1, 0, 3 / 9, 7 / 9]);
     expect(report.kpi.map((r) => r.value)).toEqual([9, 9, 2, 7 / 9, 3 / 9, 1, 1 / 9, 7]);
     expect(report.summary.slice(4).map((row) => row.value)).toEqual([
-      1200, 9, 9, 7, 2, 0, 1, 1, 1191,
+      1200, 9, 9, 7, 2, 0, 1, 1, 1191, 9993,
     ]);
     expect(report.defects.map((d) => d.rate)).toEqual([1 / 9, 1 / 9, 1 / 9]);
     expect(report.info).toContainEqual(['PARTIAL', 'P1 · 1.200 dari 10.002']);

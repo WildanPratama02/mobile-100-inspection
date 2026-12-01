@@ -129,10 +129,9 @@ export function toPdf(report: ExportReport, assets: PdfAssets): Blob {
     body: info,
     styles: { fontSize: 9, cellPadding: 1.2, textColor: INK },
     columnStyles: {
-      // Wide enough for the longest label, `DATE INSPECTION`, to stay on one line in either label column
-      // (it is the third pair without a partial row and the fourth with one).
+      // DATE INSPECTION and BALANCE CHECKING can land in either label column.
       0: { fontStyle: 'bold', cellWidth: 36 },
-      2: { fontStyle: 'bold', cellWidth: 34 },
+      2: { fontStyle: 'bold', cellWidth: 36 },
     },
   });
 

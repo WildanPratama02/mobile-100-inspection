@@ -1,4 +1,4 @@
-import type { Po } from '@m100/shared';
+import type { Po, PoInspection } from '@m100/shared';
 import { Controller, Get, Inject, Param, Query } from '@nestjs/common';
 import { type PoSearchResponse, PoService } from './po.service';
 
@@ -13,6 +13,11 @@ export class PoController {
   @Get()
   search(@Query() query: unknown): Promise<PoSearchResponse> {
     return this.service.search(query);
+  }
+
+  @Get(':po/inspection-history')
+  inspectionHistory(@Param('po') po: string): Promise<{ items: PoInspection[] }> {
+    return this.service.inspectionHistory(po);
   }
 
   @Get(':po')

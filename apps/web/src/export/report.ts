@@ -8,6 +8,7 @@ import {
   defectRows,
   emptySession,
   findings,
+  formatCount,
   formatDate,
   formatDateTime,
   formatPartial,
@@ -124,6 +125,7 @@ export interface SealedExportInput {
   mapping: MappingIndex;
   /** The photo blobs stored with the submission (`outboxPhotos`). */
   photoBlobs: Pick<OutboxPhotoRow, 'defectId' | 'blob'>[];
+  previousBalance?: number;
 }
 
 /**
@@ -156,11 +158,17 @@ function stateOf(submission: SubmissionRequest): SessionState {
 }
 
 /** The report of a sealed submission (FR-12): only what was sent at SUBMIT PO. */
-export function sealedExport({ po, item, mapping, photoBlobs }: SealedExportInput): ExportReport {
+export function sealedExport({
+  po,
+  item,
+  mapping,
+  photoBlobs,
+  previousBalance,
+}: SealedExportInput): ExportReport {
   const submission = JSON.parse(item.payloadJson) as SubmissionRequest;
   if (submission.po !== po.po)
     throw new Error(`Outbox item is for PO ${submission.po}, not ${po.po}`);
-  return buildReport(submission, po, mapping, photoBlobs, null);
+  return buildReport(submission, po, mapping, photoBlobs, null, previousBalance);
 }
 
 export interface CorrectedExportInput {
@@ -170,6 +178,7 @@ export interface CorrectedExportInput {
   correctionPhotos: Pick<CorrectionPhotoRow, 'defectId' | 'blob' | 'sha256'>[];
   /** The sealed submission's photos; a kept photo is one of them, found by its SHA-256. */
   outboxPhotos: Pick<OutboxPhotoRow, 'defectId' | 'blob' | 'sha256'>[];
+  previousBalance?: number;
 }
 
 /**
@@ -181,6 +190,7 @@ export function correctedExport({
   mapping,
   correctionPhotos,
   outboxPhotos,
+  previousBalance,
 }: CorrectedExportInput): ExportReport {
   const c = correction.submission;
   const submission: SubmissionRequest = {
@@ -249,6 +259,7 @@ export function correctedExport({
     mapping,
     blobs,
     { revisionNo: correction.revisionNo, correctedAt: correction.correctedAt },
+    previousBalance,
     soilingAreaNames,
   );
 }
@@ -259,6 +270,7 @@ function buildReport(
   mapping: MappingIndex,
   photoBlobs: Pick<OutboxPhotoRow, 'defectId' | 'blob'>[],
   correction: ExportReport['correction'],
+  previousBalance?: number,
   soilingAreaNames?: ReadonlyMap<string, string>,
 ): ExportReport {
   const state = stateOf(submission);
@@ -282,6 +294,7 @@ function buildReport(
     if (row.first) firstNo.set(row.defectId, i + 1);
   });
   const t = totals(state, lot);
+  const balance = (previousBalance ?? po.orderQty) - (t.qtyInspection ?? 0);
   const count = (n: number | null) => n ?? 0;
   /**
    * A defect's share of QTY INSPECTION, only while QTY INSPECTION is valid: Defect Rate is null exactly when it is
@@ -307,6 +320,7 @@ function buildReport(
     ['INSPEKTOR', psiName],
     ['FACTORY/CELL', submission.cell],
     ['DATE INSPECTION', formatDate(date)],
+    ['BALANCE CHECKING', formatCount(balance)],
   );
 
   return {
@@ -360,6 +374,7 @@ function buildReport(
       },
       { label: 'Balance Rework', value: count(t.balanceRework) },
       { label: 'Balance Qty', value: count(t.balanceQty) },
+      { label: 'Balance Checking', value: balance },
     ],
     defects: rows.map((row, i) => ({
       no: i + 1,

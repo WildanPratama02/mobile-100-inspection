@@ -153,6 +153,8 @@ Minimum size 32 px high with `space-3` clear space around it (doc 06). The login
 
 ### 8.1 Structure
 
+Home and the Inspection screen show **BALANCE CHECKING** for the selected PO. The starting quantity is Qty Order. Each prior Submit PO reduces it by that submission's Qty Inspection, including quantities from other tablets. A tablet uses its last synced history and counts its queued submissions while offline.
+
 ```
 ┌ Header ───────────────────────────────────────────────────────────────┐
 │ [PO INFO STRIP: PO Number · Artikel · Model · Destination · Factory/Cell · Partial]   [Nama + level] [outbox] [⚙] │
@@ -238,6 +240,8 @@ EXPORT PDF / EXPORT EXCEL create the file on the tablet from the selected PO's *
 4. **Defect Findings List** — No / Defect / Severity (MINOR, MAJOR, CRITICAL) / Qty / % of QTY INSPECTION. Every defect in ranking order, grouped by DEFECT_ID; no defect code (`ctq_code` is not unique and is not on the tablet).
 
 **PDF layout.** Company mark and title "PSI INSPECTION REPORT" on every page; "DATE INSPECTION" uses the submission's WIB inspection date instead of "DICETAK" or export time. Include PO info (PARTIAL as it was at SUBMIT PO), PSI name and level, Factory/Cell of the submission, results including INSPECTION REWORK QTY and REWORK AND APPROVED, then all defects (No / Defect / Severity / Area / Qty / % of QTY INSPECTION) and all photos of the submission's finding defects in ranking order, each once with its defect name. No Foto column; PSI lv.1 has no photos. The PDF creator is "PSI Inspection Report".
+
+PDF shows **BALANCE CHECKING** in the PO information and Excel shows **Balance Checking** in Part III. This quantity is the PO balance before the exported submission minus that submission's Qty Inspection. Excel's **Balance Qty** reports the remaining quantity of the offered lot.
 
 Both files use `PSI_<PO>_<yyyyMMdd>.pdf` / `.xlsx`, with the sealed submission's inspection date: the WIB date of its `sealedAt`, the same value the server stores as `inspection_date` (doc 02 §4.1, AC-12.3). This date supplies Excel Part I Date, PDF DATE INSPECTION and the file name, never the export time. One sealed submission per file, generated entirely on the tablet; its figures are calculated from the submitted counts and findings with the same rules as Home. Every figure follows PRD FR-12 / ADR-022 decision 7, including the level-specific Inspected Qty (Including Rework); no template sample values or formulas. A submission sealed before ADR-022 has no REWORK AND APPROVED; the files show it and the figures that depend on it as `0` / `0,0%` (decided 10 Nov 2026; the admin app keeps "—" for the stored NULL), and include only its stored photos; never recalculate stored counts.
 

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import type { Po } from '@m100/shared';
+import type { Po, PoInspection } from '@m100/shared';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -16,6 +16,7 @@ import { createTestDatabase, type TestDatabase } from '../testing/database';
 import { registerDevice, type TestDevice } from '../testing/devices';
 import { testConfig, testJwtKey } from '../testing/env';
 import { expectMatchesSpec, expectProblem } from '../testing/openapi';
+import { insertSubmission, submissionRow } from '../testing/schema-fixtures';
 import { RATE_LIMIT } from '../throttle/device-throttler.guard';
 import { PO_SEARCH } from './po.service';
 
@@ -117,6 +118,32 @@ const get = (path: string, device: TestDevice = tablet, bearer: string = token) 
     .set('Authorization', `Bearer ${bearer}`);
 const search = (query: Record<string, string>) =>
   get(`/v1/pos?${new URLSearchParams(query).toString()}`);
+
+it('returns inspection quantities for the exact PO across devices and excludes deleted quantities', async () => {
+  const otherTablet = await registerDevice(testDb.client, 'Tablet B Balance');
+  const prior = await insertSubmission(testDb.client, submissionRow({ device_id: otherTablet.id }));
+  const removed = await insertSubmission(testDb.client, submissionRow({ device_id: tablet.id }));
+  await insertSubmission(testDb.client, submissionRow({ device_id: tablet.id, po: COURT.po }));
+  await testDb.client.query('INSERT INTO submission_deletions (submission_id) VALUES ($1)', [
+    removed,
+  ]);
+
+  const res = await get(`/v1/pos/${RUNNER.po}/inspection-history`);
+  expect(res.status).toBe(200);
+  expectMatchesSpec(res, 'get', '/pos/{po}/inspection-history');
+  const { items } = res.body as { items: PoInspection[] };
+  expect(items).toHaveLength(2);
+  expect(items).toContainEqual({
+    submissionUuid: prior,
+    sealedAt: '2026-10-16T17:30:00.000Z',
+    qtyInspection: 30,
+  });
+  expect(items).toContainEqual({
+    submissionUuid: removed,
+    sealedAt: '2026-10-16T17:30:00.000Z',
+    qtyInspection: 0,
+  });
+});
 
 describe('GET /v1/pos (doc 04 §3.3)', () => {
   it('needs the device key and the user token (doc 04 §2)', async () => {

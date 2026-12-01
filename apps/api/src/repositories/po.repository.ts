@@ -2,7 +2,7 @@
  * `pos` (doc 02 §3.3). Text is stored and returned exactly as imported: leading zeros and prefixes of `po`, and
  * non-breaking spaces in `model`, are kept (AC-03.5).
  */
-import type { Po } from '@m100/shared';
+import type { Po, PoInspection } from '@m100/shared';
 import type { Database, Queryable } from '../db/database';
 import { upsert, type UpsertCounts } from './upsert';
 
@@ -25,6 +25,8 @@ export interface PoRecord extends PoInput {
 export interface PoRepository {
   /** The PO, active or not (a submission check needs to tell "unknown" from "deactivated"). */
   findByPo(po: string, q?: Queryable): Promise<PoRecord | null>;
+  /** Inspection counts for the exact PO, with zero for removed or reassigned submissions. */
+  inspectionHistory(po: string, q?: Queryable): Promise<PoInspection[]>;
   /**
    * Active POs whose `po`, `article` or `model` contains `text`, ignoring case, at most `limit` (doc 04 §3.3). PSI
    * mostly type the last digits of a PO, so POs ending with `text` come first, then other `po` matches, then
@@ -58,6 +60,24 @@ export class PgPoRepository implements PoRepository {
       [po],
     );
     return rows[0] ?? null;
+  }
+
+  async inspectionHistory(po: string, q: Queryable = this.db): Promise<PoInspection[]> {
+    const { rows } = await q.query<PoInspection>(
+      `WITH candidates AS (
+         SELECT id FROM submissions WHERE po = $1
+         UNION
+         SELECT submission_id FROM submission_revisions WHERE po = $1
+       )
+       SELECT s.id AS "submissionUuid", to_char(s.sealed_at AT TIME ZONE 'UTC',
+                'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "sealedAt",
+              COALESCE(e.qty_inspection, 0) AS "qtyInspection"
+         FROM candidates c
+         JOIN submissions s ON s.id = c.id
+         LEFT JOIN v_effective_submissions e ON e.id = c.id AND e.po = $1`,
+      [po],
+    );
+    return rows;
   }
 
   search(text: string, limit: number, q: Queryable = this.db): Promise<Po[]> {

@@ -177,6 +177,35 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /pos/{po}/inspection-history:
+    get:
+      tags: [po]
+      operationId: getPoInspectionHistory
+      summary: Submitted inspection quantities for Balance Checking by exact PO number.
+      description: Uses effective counts and original submission times. A removed or reassigned submission contributes zero to the PO it left so the tablet can reconcile its outbox.
+      parameters:
+        - { in: path, name: po, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Inspection quantities.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [submissionUuid, sealedAt, qtyInspection]
+                      properties:
+                        submissionUuid: { type: string, format: uuid }
+                        sealedAt: { type: string, format: date-time }
+                        qtyInspection: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /submissions:
     post:
       tags: [submissions]

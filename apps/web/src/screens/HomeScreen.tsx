@@ -28,6 +28,7 @@ import {
   type CountingMode,
   type DefectId,
   type MappingIndex,
+  type PoInspection,
   type DefectRow,
 } from '@m100/shared';
 import { Logo } from '../app/Logo';
@@ -35,6 +36,8 @@ import { areaLabels, useMapping } from '../app/mapping';
 import { Overlay } from '../app/Overlay';
 import { useToast } from '../app/toastContext';
 import { useOnline } from '../app/useOnline';
+import { balanceChecking, loadPoInspectionHistory } from '../data/poInspectionHistory';
+import type { PoSource } from '../data/sources';
 import type { Auth, PhotoRow, PoRow } from '../db/schema';
 import { exportFile, type ExportFormat } from '../export/exportFile';
 import { correctedExport, sealedExport } from '../export/report';
@@ -112,9 +115,15 @@ type QtyOpen = { kind: 'qty' } | { kind: 'submit-qty'; issue: 'BELOW' | 'ABOVE' 
 
 export interface HomeScreenProps {
   auth: Auth;
+  inspectionHistory?: readonly PoInspection[];
+  fetchInspectionHistory?: PoSource['inspectionHistory'];
 }
 
-export function HomeScreen({ auth }: HomeScreenProps) {
+export function HomeScreen({
+  auth,
+  inspectionHistory = [],
+  fetchInspectionHistory,
+}: HomeScreenProps) {
   const online = useOnline();
   const mapping = useMapping();
   const pos = useAppStore((s) => s.pos);
@@ -187,24 +196,39 @@ export function HomeScreen({ auth }: HomeScreenProps) {
   const sealed = po ? outbox.find((o) => o.po === po.po) : undefined;
 
   /**
-   * Makes the file of the sealed submission (FR-12). Reads the outbox only, so it changes nothing (AC-12.4); the
-   * file carries the submission's inspection date, never this moment (AC-12.3).
+   * Makes the file from the sealed submission and the PO's inspection history (FR-12).
+   * The file carries the submission's inspection date (AC-12.3).
    */
   const onExport = async (format: ExportFormat) => {
     if (!po || !sealed || exporting.current) return;
     exporting.current = true;
     try {
-      const photoBlobs = await listOutboxPhotos(db, sealed.submissionUuid);
       // A correction received from the admin replaces the sealed submission in the files (ADR-024, AC-12.5).
       const correction = corrections[sealed.submissionUuid];
+      const reportedPo = correction?.submission ?? po;
+      const [photoBlobs, history] = await Promise.all([
+        listOutboxPhotos(db, sealed.submissionUuid),
+        fetchInspectionHistory || reportedPo.po !== po.po
+          ? loadPoInspectionHistory(db, reportedPo.po, online ? fetchInspectionHistory : undefined)
+          : Promise.resolve(inspectionHistory),
+      ]);
+      const previousBalance = balanceChecking(
+        reportedPo.po,
+        reportedPo.orderQty,
+        history,
+        outbox,
+        corrections,
+        sealed,
+      );
       const report = correction
         ? correctedExport({
             correction,
             mapping,
             correctionPhotos: await listCorrectionPhotos(db, sealed.submissionUuid),
             outboxPhotos: photoBlobs,
+            previousBalance,
           })
-        : sealedExport({ po, item: sealed, mapping, photoBlobs });
+        : sealedExport({ po, item: sealed, mapping, photoBlobs, previousBalance });
       const file = await exportFile(format, report);
       if ((await saveFile(file.name, file.blob)) === 'saved') toast(`File dibuat: ${file.name}`);
     } catch (error) {
@@ -270,6 +294,13 @@ export function HomeScreen({ auth }: HomeScreenProps) {
     ['DESTINATION', po?.destination ?? '-'],
     ['FACTORY/CELL', auth.cell],
   ];
+  if (po) {
+    info.push([
+      'BALANCE CHECKING',
+      formatCount(balanceChecking(po.po, po.orderQty, inspectionHistory, outbox, corrections)),
+      true,
+    ]);
+  }
 
   return (
     <main className="app-screen home">

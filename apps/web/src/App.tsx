@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createApiSources } from './api/apiSources';
 import { DataSourcesContext, useDataSources } from './app/dataSources';
+import { useOnline } from './app/useOnline';
+import { balanceChecking, usePoInspectionHistory } from './data/poInspectionHistory';
 import './app/app.css';
 import { useApplyUpdateWhenIdle } from './app/appUpdate';
 import { MappingContext, mappingOf } from './app/mapping';
@@ -96,6 +98,23 @@ function Screens() {
   const masterDataProblem = useAppStore((s) => s.masterDataProblem);
   const screen = useAppStore((s) => s.view.screen);
   const po = useAppStore(selectedPo);
+  const online = useOnline();
+  const outbox = useAppStore((s) => s.outbox);
+  const corrections = useAppStore((s) => s.corrections);
+  const sent = outbox
+    .filter((item) => item.po === po?.po && item.state === 'sent')
+    .map((item) => item.submissionUuid)
+    .join(',');
+  const revisions = Object.values(corrections)
+    .map((item) => `${item.submissionUuid}:${item.revisionNo}`)
+    .join(',');
+  const inspectionHistory = usePoInspectionHistory(
+    store.db,
+    auth ? po?.po : undefined,
+    sources.pos.inspectionHistory,
+    online,
+    `${sent}|${revisions}|${screen}`,
+  );
   const inspecting = useAppStore((s) =>
     Object.values(s.sessions).some((session) => session.state.active),
   );
@@ -127,9 +146,16 @@ function Screens() {
     <MappingContext.Provider value={mapping}>
       {auth && screen === 'defect' && po ? (
         // The Defect screen needs a selected PO (doc 05 §11); without one the PSI is back on Home.
-        <DefectScreen po={po} />
+        <DefectScreen
+          po={po}
+          balance={balanceChecking(po.po, po.orderQty, inspectionHistory, outbox, corrections)}
+        />
       ) : auth ? (
-        <HomeScreen auth={auth} />
+        <HomeScreen
+          auth={auth}
+          inspectionHistory={inspectionHistory}
+          fetchInspectionHistory={sources.pos.inspectionHistory}
+        />
       ) : masterData ? (
         <LoginScreen data={masterData} />
       ) : (

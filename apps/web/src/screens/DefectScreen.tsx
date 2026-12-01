@@ -96,9 +96,10 @@ interface Flash {
 
 export interface DefectScreenProps {
   po: PoRow;
+  balance?: number;
 }
 
-export function DefectScreen({ po }: DefectScreenProps) {
+export function DefectScreen({ po, balance }: DefectScreenProps) {
   const mapping = useMapping();
   const toast = useToast();
   const session = useAppStore((s) => s.sessions[po.po]);
@@ -309,6 +310,7 @@ export function DefectScreen({ po }: DefectScreenProps) {
             {active ? <Chip tone={TYPE_TONE[active.type]} /> : null}
             <span>
               <span className="defect__mono">PO {po.po}</span> · {po.article} · {po.model}
+              {balance !== undefined ? <> · BALANCE CHECKING {formatCount(balance)}</> : null}
             </span>
           </p>
           {active && path.areaId ? (
