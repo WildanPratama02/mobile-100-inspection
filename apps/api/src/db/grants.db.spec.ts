@@ -67,6 +67,9 @@ const ALL_TABLES = [
   'v_catalog_defects',
   'submission_deletions',
   'v_active_submissions',
+  // ADR-028: the SHAS mapping is no reporting data.
+  'shas_documents',
+  'po_shas_map',
 ];
 
 describe('m100_report reads the views and nothing else (doc 02 §8, doc 03 §6)', () => {
@@ -140,7 +143,7 @@ describe('m100_app (doc 03 §6)', () => {
     },
   );
 
-  it.each([...MASTER_TABLES, 'legacy_defect_map'])(
+  it.each([...MASTER_TABLES, 'legacy_defect_map', 'shas_documents', 'po_shas_map'])(
     'may DELETE from %s, where a row in use is protected by its foreign keys (ADR-026)',
     async (table) => {
       await expect(
