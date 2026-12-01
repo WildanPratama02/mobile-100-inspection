@@ -78,7 +78,7 @@ test('records a REWORK with two defects, survives a reload and updates Home (AC-
   await expect(pill(page, 'QUARTER')).toBeDisabled();
   await expect(page.getByRole('button', { name: 'END INSPECTION' })).toBeDisabled();
 
-  await page.getByRole('button', { name: 'REWORK' }).click();
+  await page.getByRole('button', { name: 'REWORK', exact: true }).click();
   await expect(toast(page)).toHaveText('Inspeksi REWORK dimulai');
   await openStitching(page);
   await expect(page.getByRole('navigation', { name: 'Posisi' })).toContainText('Medial Quarter');
@@ -93,7 +93,7 @@ test('records a REWORK with two defects, survives a reload and updates Home (AC-
 
   // AC-06.2: the inspection, the area path and the counts come back after a reload.
   await page.reload();
-  await expect(page.getByRole('button', { name: 'REWORK' })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'REWORK', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -105,7 +105,7 @@ test('records a REWORK with two defects, survives a reload and updates Home (AC-
   await expect(page.getByText('Mulai inspeksi')).toBeVisible();
 
   // AC-06.3: END INSPECTION needs a defect of the current inspection; the list is per inspection.
-  await page.getByRole('button', { name: 'B-GRADE' }).click();
+  await page.getByRole('button', { name: 'B-GRADE', exact: true }).click();
   const end = page.getByRole('button', { name: 'END INSPECTION' });
   await expect(end).toBeDisabled();
   await expect(page.getByText(END_HINT)).toBeVisible();
@@ -140,7 +140,7 @@ test('UNDO, BACK and the back gesture (FR-08)', async ({ page }) => {
   await expect(toast(page)).toHaveText('No Defect dibatalkan');
   await expect(bar(page, 'UNDO')).toBeDisabled();
 
-  await page.getByRole('button', { name: 'REWORK' }).click();
+  await page.getByRole('button', { name: 'REWORK', exact: true }).click();
   await openStitching(page);
   await defectRow(page).click();
   await expect(defectRow(page)).toContainText('1');
@@ -166,7 +166,7 @@ test('UNDO, BACK and the back gesture (FR-08)', async ({ page }) => {
   await bar(page, 'UNDO').click();
   await expect(toast(page)).toHaveText('Inspeksi dibatalkan');
   await expect(page.getByText('Mulai inspeksi')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'REWORK' })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'REWORK', exact: true })).toHaveAttribute(
     'aria-pressed',
     'false',
   );
@@ -208,7 +208,7 @@ test('PSI lv.2: NO DEFECT shows in the history; UNDO takes back extra taps one b
 
 test('a defect tap gives feedback within 100 ms (NFR-03, AC-07.2)', async ({ page }) => {
   await openDefectScreen(page);
-  await page.getByRole('button', { name: 'REWORK' }).click();
+  await page.getByRole('button', { name: 'REWORK', exact: true }).click();
   await openStitching(page);
   // One unmeasured tap first: the first run of a code path in a dev build is not what the PSI feels.
   await defectRow(page).click();
@@ -265,7 +265,7 @@ test('PSI lv.1: END INSPECTION waits for a defect and the list is per inspection
   await expect(page.getByRole('button', { name: 'NO DEFECT', exact: true })).toHaveCount(0);
 
   const end = page.getByRole('button', { name: 'END INSPECTION' });
-  await page.getByRole('button', { name: 'REWORK' }).click();
+  await page.getByRole('button', { name: 'REWORK', exact: true }).click();
   await expect(toast(page)).toHaveText('Inspeksi REWORK dimulai');
   await expect(end).toBeDisabled();
   await expect(page.getByText(END_HINT)).toBeVisible();
@@ -288,7 +288,7 @@ test('PSI lv.1: END INSPECTION waits for a defect and the list is per inspection
   await page.getByRole('button', { name: 'INSPECTION', exact: true }).click();
 
   // A new inspection starts with an empty list; the ended one stays on Home.
-  await page.getByRole('button', { name: 'B-GRADE' }).click();
+  await page.getByRole('button', { name: 'B-GRADE', exact: true }).click();
   await expect(toast(page)).toHaveText('Inspeksi B-GRADE dimulai');
   await expect(history).toHaveCount(0);
   await expect(page.getByText('Belum ada defect tercatat untuk inspeksi ini.')).toBeVisible();
@@ -334,7 +334,7 @@ for (const viewport of VIEWPORTS) {
 
     await openDefectScreen(page);
     await check('idle');
-    await page.getByRole('button', { name: 'REWORK' }).click();
+    await page.getByRole('button', { name: 'REWORK', exact: true }).click();
     // AC-06.3: an active inspection with no defect shows the hint under END INSPECTION.
     await expect(page.getByText(END_HINT)).toBeVisible();
     await check('no-defect');

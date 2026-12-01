@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { createReadStream, readdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
@@ -48,6 +50,43 @@ function productionCacheHeaders(): Plugin {
   };
 }
 
+/** The standard fonts of pdf.js, for SHAS PDFs that do not embed theirs (ADR-028, doc 03 §4.12). */
+const pdfjsFonts = join(
+  dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json')),
+  'standard_fonts',
+);
+const PDFJS_FONTS_URL = '/pdfjs/standard_fonts/';
+
+/**
+ * Serves pdf.js's standard fonts at `/pdfjs/standard_fonts/` in development and writes them into the build, where the
+ * service worker precaches them, so the SHAS viewer draws such PDFs offline too.
+ */
+function pdfjsAssets(): Plugin {
+  const files = readdirSync(pdfjsFonts);
+  return {
+    name: 'm100-pdfjs-assets',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const name = (req.url ?? '').split('?')[0]!;
+        if (!name.startsWith(PDFJS_FONTS_URL)) return next();
+        const file = name.slice(PDFJS_FONTS_URL.length);
+        if (!files.includes(file)) return next();
+        res.setHeader('Content-Type', 'application/octet-stream');
+        createReadStream(join(pdfjsFonts, file)).pipe(res);
+      });
+    },
+    generateBundle() {
+      for (const file of files) {
+        this.emitFile({
+          type: 'asset',
+          fileName: `${PDFJS_FONTS_URL.slice(1)}${file}`,
+          source: readFileSync(join(pdfjsFonts, file)),
+        });
+      }
+    },
+  };
+}
+
 /** A light-theme colour token, for the manifest, which cannot read CSS variables. */
 function lightColor(name: string): string {
   const token = tokens.color.tokens.find((t) => t.name === name);
@@ -63,6 +102,8 @@ const apiProxy = {
 
 export default defineConfig({
   define: appVersionDefine,
+  // The pdf.js worker of the SHAS viewer runs as a module worker (ADR-028).
+  worker: { format: 'es' },
   resolve: {
     alias: { '@m100/shared': sharedSrc },
   },
@@ -80,6 +121,7 @@ export default defineConfig({
   plugins: [
     react(),
     productionCacheHeaders(),
+    pdfjsAssets(),
     VitePWA({
       // The new service worker waits; the app activates it only when no inspection is active (doc 03 §4.8).
       registerType: 'prompt',
@@ -109,8 +151,9 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // App shell, self-hosted fonts, the Trefoil SVG and the shoe photo are precached for offline use (doc 03 §4.1).
-        globPatterns: ['**/*.{js,css,html,png,svg,avif,woff2}'],
+        // App shell, self-hosted fonts, the Trefoil SVG and the shoe photo are precached for offline use (doc 03 §4.1);
+        // so are pdf.js, its worker and its standard fonts (`.pfb`, `.ttf`) for the SHAS viewer (ADR-028).
+        globPatterns: ['**/*.{js,css,html,png,svg,avif,woff2,pfb,ttf}'],
         navigateFallback: '/index.html',
         // API calls are never cached by the service worker (doc 03 §4.1). The admin app at /admin/ has no service
         // worker (doc 05 §20); without this a reload there would show the tablet app (ADR-021).

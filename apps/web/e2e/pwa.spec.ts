@@ -176,7 +176,7 @@ test('after the first load, inspection, photos, results, export and SUBMIT PO wo
       ),
     )
     .toBe(true);
-  await page.getByRole('button', { name: 'REWORK' }).click();
+  await page.getByRole('button', { name: 'REWORK', exact: true }).click();
   await openFamily(page, 'QUARTER', 'Medial Quarter', 'Stitching');
   await choice(page, DEFECT).click();
   await choice(page, DEFECT).click();

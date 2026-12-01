@@ -98,7 +98,7 @@ for (const { layout, width, height } of LAYOUTS) {
 
     // ---- Defect screen (doc 05 §11.1) ----
     await page.getByRole('button', { name: 'INSPECTION', exact: true }).click();
-    await page.getByRole('button', { name: 'REWORK' }).click();
+    await page.getByRole('button', { name: 'REWORK', exact: true }).click();
     await openFamily(page, 'QUARTER', 'Medial Quarter', 'Stitching');
     await choice(page, DEFECT).click();
     await expect(choice(page, DEFECT)).toContainText('1');

@@ -169,6 +169,31 @@ export interface CorrectionPhotoRow {
   sha256: string;
 }
 
+/**
+ * The SHAS of a PO as the API last answered (ADR-028, doc 03 §4.12): its document, or `none` after
+ * `404 SHAS_NOT_FOUND`. Not per user: SHAS is reference material, not PSI data.
+ */
+export type ShasLinkRow =
+  | {
+      po: string;
+      none: false;
+      serviceIdentifier: string;
+      fileName: string;
+      sha256: string;
+      checkedAt: string;
+    }
+  | { po: string; none: true; checkedAt: string };
+
+/** A downloaded SHAS PDF, one per Service Identifier however many POs use it (AC-18.6). */
+export interface ShasFileRow {
+  serviceIdentifier: string;
+  sha256: string;
+  sizeBytes: number;
+  fileName: string;
+  blob: Blob;
+  fetchedAt: string;
+}
+
 export type Screen = 'home' | 'defect';
 
 /** Where the Defect screen's drill-down is (doc 05 §11.5); `null` above that level. */
@@ -217,6 +242,8 @@ export class M100Db extends Dexie {
   views!: Table<ViewRow, [string, string, string]>;
   corrections!: Table<CorrectionRow, string>;
   correctionPhotos!: Table<CorrectionPhotoRow, [string, DefectId]>;
+  shasLinks!: Table<ShasLinkRow, string>;
+  shasFiles!: Table<ShasFileRow, string>;
 
   constructor(name: string) {
     super(name);
@@ -261,6 +288,11 @@ export class M100Db extends Dexie {
     this.version(4).stores({
       corrections: 'submissionUuid, authorUsername',
       correctionPhotos: '[submissionUuid+defectId], submissionUuid',
+    });
+    // ADR-028: the SHAS of the listed POs and their PDFs; no existing table changes.
+    this.version(5).stores({
+      shasLinks: 'po',
+      shasFiles: 'serviceIdentifier',
     });
   }
 }

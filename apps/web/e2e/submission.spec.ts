@@ -195,7 +195,7 @@ async function inspect(
   taps: Array<[subArea: 'Medial Quarter' | 'Lateral Quarter', defect: string]>,
 ) {
   await page.getByRole('button', { name: 'INSPECTION', exact: true }).click();
-  await page.getByRole('button', { name: type }).click();
+  await page.getByRole('button', { name: type, exact: true }).click();
   let at: string | undefined;
   for (const [subArea, defect] of taps) {
     if (at === undefined) {

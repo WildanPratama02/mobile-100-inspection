@@ -545,7 +545,8 @@ describe('update to per-cell data (ADR-021)', () => {
     const updated = createDb(name);
     try {
       await updated.open();
-      expect(updated.verno).toBe(4);
+      // Version 5 (ADR-028) adds the SHAS tables and changes nothing else.
+      expect(updated.verno).toBe(5);
       expect(updated.tables.map((t) => t.name)).not.toContain('pos');
       expect(await updated.poList.count()).toBe(2);
       const rows = await updated.poList.toArray();

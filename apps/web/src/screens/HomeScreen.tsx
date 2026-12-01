@@ -46,6 +46,7 @@ import { correctedExport, sealedExport } from '../export/report';
 import { listCorrectionPhotos, listOutboxPhotos } from '../db/repo';
 import { saveFile } from '../export/saveFile';
 import { useOutboxSender } from '../outbox/useOutboxSender';
+import { useShasOfPo } from '../shas/useShas';
 import { PhotoDecodeError, toJpeg } from '../photos/resize';
 import { usePhotoUrl } from '../photos/usePhotoUrl';
 import {
@@ -80,6 +81,7 @@ import { PhotoSourceDialog } from './PhotoSourceDialog';
 import { PhotoViewDialog } from './PhotoViewDialog';
 import { ReworkApprovedDialog } from './ReworkApprovedDialog';
 import { SettingsDialog } from './SettingsDialog';
+import { ShasViewerDialog } from './ShasViewerDialog';
 import {
   SubmitActiveDialog,
   SubmitConfirmDialog,
@@ -116,7 +118,9 @@ type Open =
   | { kind: 'submit-rework-approved' }
   | { kind: 'rework-approved' }
   | { kind: 'submit-confirm' }
-  | { kind: 'clear-data' };
+  | { kind: 'clear-data' }
+  /** S10 (ADR-028). */
+  | { kind: 'shas' };
 type QtyOpen = { kind: 'qty' } | { kind: 'submit-qty'; issue: 'BELOW' | 'ABOVE' | 'IMPOSSIBLE' };
 
 export interface HomeScreenProps {
@@ -150,6 +154,17 @@ export function HomeScreen({
   const toast = useToast();
   const [open, setOpen] = useState<Open | QtyOpen | null>(null);
   const close = () => setOpen(null);
+
+  const shas = useShasOfPo(po?.po);
+  // Doc 05 §8.1: a downloaded SHAS opens offline; one not known yet is fetched on the tap while online (G8).
+  const shasHint =
+    shas.state === 'ready'
+      ? null
+      : shas.state === 'none'
+        ? 'SHAS belum tersedia untuk PO ini.'
+        : online
+          ? null
+          : 'SHAS belum diunduh. Sambungkan Wi-Fi.';
 
   const session = po ? sessions[po.po] : undefined;
   const active = session?.state.active ?? null;
@@ -327,10 +342,24 @@ export function HomeScreen({
             </div>
           ) : null}
           {po ? (
-            <div className="home__meta home__meta--action">
+            // PO PARTIAL and LIHAT SHAS (ADR-028) share one cell, so the strip keeps its height in Compact.
+            <div className="home__meta home__meta--action home__actions">
               <Button size="sm" onClick={() => setOpen({ kind: 'partial' })}>
                 {po.partial ? 'UBAH PARTIAL' : 'PO PARTIAL'}
               </Button>
+              <Button
+                size="sm"
+                disabled={shasHint !== null}
+                aria-describedby={shasHint ? 'home-shas-hint' : undefined}
+                onClick={() => setOpen({ kind: 'shas' })}
+              >
+                LIHAT SHAS
+              </Button>
+              {shasHint ? (
+                <span id="home-shas-hint" className="home__shas-hint">
+                  {shasHint}
+                </span>
+              ) : null}
             </div>
           ) : null}
         </dl>
@@ -506,6 +535,7 @@ export function HomeScreen({
       {open?.kind === 'menu' ? <SettingsDialog auth={auth} onClose={close} /> : null}
       {open?.kind === 'add' ? <AddPoDialog onClose={close} /> : null}
       {open?.kind === 'partial' && po ? <PartialDialog po={po} onClose={close} /> : null}
+      {open?.kind === 'shas' && po ? <ShasViewerDialog po={po.po} onClose={close} /> : null}
       {open?.kind === 'missing-photos' ? (
         <MissingPhotosDialog names={open.names} onClose={close} />
       ) : null}

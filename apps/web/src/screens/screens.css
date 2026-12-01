@@ -266,6 +266,19 @@
 .home__meta--action {
   justify-content: center;
 }
+/* PO PARTIAL and LIHAT SHAS side by side (ADR-028, doc 05 §8.1); the reason of a disabled LIHAT SHAS beside them (G8). */
+.home__actions {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.home__shas-hint {
+  font-size: var(--fs-caption);
+  color: var(--ink-3);
+  max-width: 22ch;
+  white-space: normal;
+}
 
 /* ---- S3 Home body (doc 05 §8.1): PO list | ALL DEFECT | results, then the bottom row ---- */
 .home {
@@ -1068,4 +1081,49 @@
 .soiling__area:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* ---- S10 SHAS viewer (doc 05 §14a, ADR-028): the whole screen, the page scrolls inside ---- */
+.app-scrim > .shas-viewer.m100-dialog {
+  width: calc(100vw - 2 * var(--space-4));
+  height: calc(100dvh - 2 * var(--space-4));
+  max-height: none;
+}
+.shas-viewer .m100-dialog__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.shas-viewer__head {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.shas-viewer__po {
+  font-family: var(--font-mono);
+}
+.shas-viewer__page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--surface-sunken);
+  border-radius: var(--radius-md);
+}
+.shas-viewer__canvas {
+  display: block;
+  margin: 0 auto;
+  background: var(--surface);
+}
+.shas-viewer__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+.shas-viewer__status {
+  min-width: 8ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }

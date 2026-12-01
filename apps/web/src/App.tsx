@@ -12,6 +12,8 @@ import { useWakeLock } from './app/useWakeLock';
 import type { DataSources } from './data/sources';
 import { createCorrectionChecker } from './outbox/corrections';
 import { createOutboxSender } from './outbox/sender';
+import { createShasChecker } from './shas/shasChecker';
+import { ShasContext, useShasCheckLoop, useShasContext } from './shas/useShas';
 import {
   CorrectionCheckerContext,
   OutboxSenderContext,
@@ -66,14 +68,33 @@ export function App({ store, sources }: AppProps) {
       }),
     [appStore],
   );
+  // SHAS of the listed POs (ADR-028, doc 03 §4.12); `shasVersion` makes Home read what the check stored.
+  const [shasVersion, setShasVersion] = useState(0);
+  const shasChecker = useMemo(
+    () =>
+      createShasChecker({
+        db: appStore.db,
+        deviceKey: () => appStore.getState().deviceKey,
+        token: () => appStore.getState().auth?.token ?? null,
+        pos: () => appStore.getState().pos.map((p) => p.po),
+        onChange: () => setShasVersion((v) => v + 1),
+      }),
+    [appStore],
+  );
+  const shas = useMemo(
+    () => ({ checker: shasChecker, version: shasVersion }),
+    [shasChecker, shasVersion],
+  );
   return (
     <DataSourcesContext.Provider value={dataSources}>
       <AppStoreContext.Provider value={appStore}>
         <OutboxSenderContext.Provider value={sender}>
           <CorrectionCheckerContext.Provider value={checker}>
-            <ToastProvider>
-              <Screens />
-            </ToastProvider>
+            <ShasContext.Provider value={shas}>
+              <ToastProvider>
+                <Screens />
+              </ToastProvider>
+            </ShasContext.Provider>
           </CorrectionCheckerContext.Provider>
         </OutboxSenderContext.Provider>
       </AppStoreContext.Provider>
@@ -134,6 +155,12 @@ function Screens() {
     !onSetup && status === 'ready' && deviceKey !== null,
   );
   useFailedOutboxToast();
+  const listedPos = useAppStore((s) => s.pos.map((p) => p.po).join(','));
+  useShasCheckLoop(
+    useShasContext().checker,
+    !onSetup && status === 'ready' && deviceKey !== null && auth !== null,
+    `${auth?.username ?? ''}|${auth?.cell ?? ''}|${listedPos}`,
+  );
 
   const hydrate = useCallback(() => {
     // Restore the device key and the logged-in PSI's POs, sessions and screen from IndexedDB (doc 03 §4.3).

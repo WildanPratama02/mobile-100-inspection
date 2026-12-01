@@ -46,7 +46,7 @@ async function homeWithPo(page: Page, name: string) {
 
 /** On the Defect screen: starts REWORK and records one defect; the inspection stays active. */
 async function reworkWithDefect(page: Page) {
-  await page.getByRole('button', { name: 'REWORK' }).click();
+  await page.getByRole('button', { name: 'REWORK', exact: true }).click();
   await page
     .getByRole('group', { name: 'Pilih area sepatu' })
     .getByRole('button', { name: 'QUARTER' })

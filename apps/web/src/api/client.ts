@@ -70,14 +70,19 @@ export async function apiFetch(
 }
 
 /**
- * A binary answer (a correction photo, doc 04 §3.4): the body as a `Blob`. Errors as `apiFetch`: a problem+json
+ * A binary answer (a correction photo, doc 04 §3.4; a SHAS PDF, §3.5): the body as a `Blob`. Errors as `apiFetch`: a problem+json
  * answer is an `ApiError`, no answer an `OfflineError`.
  */
 export async function apiFetchBlob(
-  request: Pick<ApiRequest, 'path' | 'deviceKey' | 'token' | 'timeoutMs'>,
+  request: Pick<ApiRequest, 'path' | 'deviceKey' | 'token' | 'timeoutMs'> & {
+    /** The binary type asked for; a JPEG by default. */
+    accept?: string;
+  },
   fetchImpl: Fetch = (input, init) => fetch(input, init),
 ): Promise<Blob> {
-  const headers = new Headers({ Accept: 'image/jpeg, application/problem+json' });
+  const headers = new Headers({
+    Accept: `${request.accept ?? 'image/jpeg'}, application/problem+json`,
+  });
   if (request.deviceKey) headers.set('X-Device-Key', request.deviceKey);
   if (request.token) headers.set('Authorization', `Bearer ${request.token}`);
   let response: Response;

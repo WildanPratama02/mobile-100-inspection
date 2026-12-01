@@ -631,5 +631,5 @@ Submissions sealed before this ADR show "–" for Rework and Approved and the fi
 **Consequences.**
 - Migration 0013: `shas_documents`, `po_shas_map`, grants to `m100_app`; no submission table changes.
 - New API endpoints for the tablet (two reads) and the admin app (list, PO lookup, import, upload, view, delete); a new error code `SHAS_NOT_FOUND`.
-- The tablet stores PDFs: with 20 MB per file and the few customers of one PO list, typically a few MB to some tens of MB. The new dependency `pdfjs-dist` adds about 1 MB to the precached app (its worker must be precached so the viewer works offline).
+- The tablet stores PDFs: with 20 MB per file and the few customers of one PO list, typically a few MB to some tens of MB. The new dependency `pdfjs-dist` (6.5.438) adds about 2.4 MB to the precached app (pdf.js, its worker and its standard fonts, so the viewer works offline). Its WebAssembly image decoders stay off, because they would need a weaker Content-Security-Policy.
 - `reference/mapping/Mapping_PO_SHAS.csv` is committed as the first load; it holds customer company names, no personal names.
