@@ -155,7 +155,8 @@ describe('persistence rule (NFR-05)', () => {
     expect(results.map((r) => r !== null)).toEqual([true, false, true]);
     // Each result is judged against the state the tap before it left.
     expect(results[2]?.before.active?.type).toBe('REWORK');
-    expect(results[2]?.after.active?.defects).toHaveLength(1);
+    // PSI lv.2: the defect tap ends the inspection (ADR-029).
+    expect(results[2]?.after.active).toBeNull();
     const { events, state } = store.getState().sessions[PO.po]!;
     expect(events.map((e) => e.type)).toEqual(['START_REWORK', 'DEFECT']);
     expect(state.counts.rework).toBe(1);
@@ -199,12 +200,13 @@ describe('END INSPECTION guard (AC-06.3, doc 03 §4.2)', () => {
 });
 
 describe('reload mid-inspection (AC-06.2)', () => {
-  it('restores an active REWORK with its defects and the screen', async () => {
+  it('restores an active REWORK, its ended predecessor and the screen', async () => {
     const store = await loggedInWithPo();
     const { tap, setView } = store.getState();
+    // PSI lv.2 (ADR-029): the defect tap ends the first pair; the second is still active without a defect.
     await tap(PO.po, { type: 'START', inspection: 'REWORK' });
     await tap(PO.po, { type: 'DEFECT', entry: TOE });
-    await tap(PO.po, { type: 'DEFECT', entry: HEEL });
+    await tap(PO.po, { type: 'START', inspection: 'REWORK' });
     await setView({
       screen: 'defect',
       selectedPo: PO.po,
@@ -221,10 +223,10 @@ describe('reload mid-inspection (AC-06.2)', () => {
     expect(after.sessions).toEqual(before.sessions);
     const session = after.sessions[PO.po]!.state;
     expect(session.active?.type).toBe('REWORK');
-    expect(session.active?.defects).toHaveLength(2);
-    expect(session.undo).toBe('DEFECT');
-    // PSI lv.2 (ADR-021): the active pair is counted at END INSPECTION.
-    expect(totals(session)).toMatchObject({ qtyInspection: 0, qtyDefect: 2, qtyBGrade: 0 });
+    expect(session.active?.defects).toHaveLength(0);
+    expect(session.undo).toBe('INSPECTION');
+    // PSI lv.2 (ADR-021): the active pair is not counted yet; the ended one is.
+    expect(totals(session)).toMatchObject({ qtyInspection: 1, qtyDefect: 1, qtyBGrade: 0 });
   });
 
   it('restores a log with an ended inspection, UNDO and an active B-GRADE', async () => {
@@ -232,25 +234,25 @@ describe('reload mid-inspection (AC-06.2)', () => {
     const { tap } = store.getState();
     await tap(PO.po, { type: 'START', inspection: 'REWORK' });
     await tap(PO.po, { type: 'DEFECT', entry: TOE });
-    await tap(PO.po, { type: 'END' });
     await tap(PO.po, { type: 'NO_DEFECT' });
     await tap(PO.po, { type: 'NO_DEFECT' });
     await tap(PO.po, { type: 'UNDO' });
     await tap(PO.po, { type: 'START', inspection: 'B-GRADE' });
     await tap(PO.po, { type: 'DEFECT', entry: HEEL });
-    await tap(PO.po, { type: 'DEFECT', entry: TOE });
+    // ADR-029: UNDO reopens the B-GRADE pair its defect tap ended.
     await tap(PO.po, { type: 'UNDO' });
 
     const after = (await reopen()).getState().sessions[PO.po]!.state;
 
     expect(after).toEqual(store.getState().sessions[PO.po]!.state);
     expect(after.active?.type).toBe('B-GRADE');
+    expect(after.active?.defects).toEqual([]);
     expect(after.noDefect).toBe(1);
     expect(totals(after)).toMatchObject({
       qtyInspection: 2,
       qtyAGrade: 1,
-      qtyDefect: 2,
-      qtyBGrade: 1,
+      qtyDefect: 1,
+      qtyBGrade: 0,
     });
   });
 
@@ -692,14 +694,14 @@ describe('submitPo (FR-11, doc 03 §4.6)', () => {
   async function readyToSubmit(): Promise<AppStore> {
     const store = await loggedInWithPo();
     const { tap, savePhoto } = store.getState();
+    // PSI lv.2 (ADR-029): one defect per pair, the defect tap ends it.
     await tap(PO.po, { type: 'START', inspection: 'REWORK' });
     await tap(PO.po, { type: 'DEFECT', entry: TOE });
+    await tap(PO.po, { type: 'START', inspection: 'REWORK' });
     await tap(PO.po, { type: 'DEFECT', entry: TOE });
-    await tap(PO.po, { type: 'END' });
     await tap(PO.po, { type: 'START', inspection: 'B-GRADE' });
     await tap(PO.po, { type: 'DEFECT', entry: HEEL });
-    await tap(PO.po, { type: 'END' });
-    for (let i = 0; i < 28; i++) await tap(PO.po, { type: 'NO_DEFECT' });
+    for (let i = 0; i < 27; i++) await tap(PO.po, { type: 'NO_DEFECT' });
     await savePhoto(PO.po, 'D001', jpeg('sha-toe'));
     await savePhoto(PO.po, 'D049', jpeg('sha-heel'));
     return store;
@@ -774,7 +776,7 @@ describe('submitPo (FR-11, doc 03 §4.6)', () => {
       po: PO.po,
       partial: { number: 1, qty: 600 },
       // PSI lv.2 sends its NO DEFECT taps (ADR-021).
-      counts: { rework: 1, bGrade: 1, noDefect: 28 },
+      counts: { rework: 2, bGrade: 1, noDefect: 27 },
     });
     expect(payload.findings.map((f) => [f.inspectionType, f.defectId, f.qty])).toEqual([
       ['REWORK', 'D001', 2],
@@ -835,7 +837,8 @@ describe('submitPo (FR-11, doc 03 §4.6)', () => {
     expect(await tap(PO.po, { type: 'NO_DEFECT' })).not.toBeNull();
     expect(await tap(PO.po, { type: 'START', inspection: 'REWORK' })).not.toBeNull();
     expect(await tap(PO.po, { type: 'DEFECT', entry: TOE })).not.toBeNull();
-    expect(await tap(PO.po, { type: 'END' })).not.toBeNull();
+    // ADR-029: that tap ended the pair; there is nothing left to END.
+    expect(await tap(PO.po, { type: 'END' })).toBeNull();
     expect(await tap(PO.po, { type: 'NO_DEFECT' })).toBeNull();
     expect(await tap(PO.po, { type: 'START', inspection: 'B-GRADE' })).toBeNull();
     expect(totals(store.getState().sessions[PO.po]!.state)).toMatchObject({
@@ -986,9 +989,11 @@ describe('submitBlock photos (BR-04, ADR-022)', () => {
     const store = await loggedInWithPo();
     const { tap, savePhoto } = store.getState();
     const seven = [...new Map(mapping.map.map((e) => [e.defectId, e])).values()].slice(0, 7);
-    await tap(PO.po, { type: 'START', inspection: 'REWORK' });
-    for (const entry of seven) await tap(PO.po, { type: 'DEFECT', entry });
-    await tap(PO.po, { type: 'END' });
+    // PSI lv.2 (ADR-029): seven pairs of one defect each.
+    for (const entry of seven) {
+      await tap(PO.po, { type: 'START', inspection: 'REWORK' });
+      await tap(PO.po, { type: 'DEFECT', entry });
+    }
     for (const entry of seven.slice(0, 5))
       await savePhoto(PO.po, entry.defectId, jpeg(entry.defectId));
 

@@ -24,6 +24,11 @@ interface Props {
   recorded: readonly RecordedDefect[];
   activeSeq?: number;
   mapping: MappingIndex;
+  /**
+   * ADR-029: the highest QTY DEFECT of a finding; PSI lv.2 adds whole pairs, up to the PO's maximum. Without it
+   * (PSI lv.1) there is no maximum.
+   */
+  maxQtyOf?: (seq: number) => number | null;
   onClose: () => void;
   onApply: (seq: number, correction: Correction) => Promise<boolean>;
 }
@@ -62,6 +67,7 @@ function CorrectionForm({
   recorded,
   activeSeq,
   mapping,
+  maxQtyOf,
   onSelect,
   onClose,
   onApply,
@@ -102,6 +108,8 @@ function CorrectionForm({
   const changingQty = step === 'qty';
   const qty = digits === '' ? null : Number(digits);
   const reducing = qty !== null && qty < currentQty;
+  const maxQty = maxQtyOf?.(selected.seq) ?? null;
+  const tooMany = qty !== null && maxQty !== null && qty > maxQty;
   const goTo = (next: typeof step) => {
     setError('');
     setStep(next);
@@ -161,6 +169,7 @@ function CorrectionForm({
             <NumberPad
               label="Jumlah temuan"
               min={0}
+              {...(maxQty === null ? {} : { max: maxQty })}
               value={digits}
               unit="TEMUAN"
               onChange={busy ? undefined : setDigits}
@@ -169,6 +178,9 @@ function CorrectionForm({
               <p className="dialog__text">
                 Total pada baris ini setelah disimpan {formatCount(row.qty + qty - currentQty)}.
               </p>
+            ) : null}
+            {maxQty !== null && qty !== null && qty > currentQty && !tooMany ? (
+              <p className="dialog__text">Setiap temuan tambahan dicatat sebagai pasang baru.</p>
             ) : null}
             {reducing ? (
               <Notice tone="warning">
@@ -311,7 +323,7 @@ function CorrectionForm({
           ) : changingQty ? (
             <Button
               variant={reducing ? 'danger' : 'primary'}
-              disabled={busy || qty === null || qty === currentQty}
+              disabled={busy || qty === null || qty === currentQty || tooMany}
               onClick={() => qty !== null && void save({ type: 'SET_FINDING_QTY', qty })}
             >
               {reducing ? 'HAPUS DAN SIMPAN' : 'SIMPAN'}

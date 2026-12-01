@@ -79,6 +79,8 @@ const historyRows = () =>
 /** The NO DEFECT history row of PSI lv.2, a button since ADR-023. */
 const noDefectRow = () => screen.getByRole('button', { name: 'Ubah NO DEFECT' });
 const END_HINT = 'Catat minimal 1 defect sebelum END INSPECTION.';
+/** PSI lv.2 (ADR-029): the defect tap ends the inspection. */
+const LV2_HINT = 'Pilih 1 defect; inspeksi selesai otomatis.';
 const EMPTY_HISTORY = 'Belum ada defect tercatat untuk inspeksi ini.';
 const session = () => store.getState().sessions[PO.po]!.state;
 
@@ -124,6 +126,8 @@ describe('command states (doc 05 §11.2)', () => {
   });
 
   it('REWORK highlights itself, disables the other starts; END waits for a defect (AC-06.3)', async () => {
+    // PSI lv.1: several defects per inspection (ADR-029 leaves lv.1 unchanged).
+    await asLv1();
     renderDefect();
     await startRework();
     expect(button('REWORK')).toHaveAttribute('aria-pressed', 'true');
@@ -144,6 +148,8 @@ describe('command states (doc 05 §11.2)', () => {
   });
 
   it('B-GRADE starts a B-GRADE inspection and END waits for a defect (AC-06.3)', async () => {
+    // PSI lv.1: several defects per inspection (ADR-029 leaves lv.1 unchanged).
+    await asLv1();
     renderDefect();
     fireEvent.click(button('B-GRADE'));
     await toast('Inspeksi B-GRADE dimulai');
@@ -180,18 +186,44 @@ describe('command states (doc 05 §11.2)', () => {
     expect(screen.getByText('Mulai inspeksi')).toBeVisible();
   });
 
-  it('PSI lv.2: END INSPECTION counts the pair (ADR-021)', async () => {
+  it('PSI lv.2: the defect tap ends the inspection and counts the pair (ADR-029, ADR-021)', async () => {
     renderDefect();
     await startRework();
     expect(button('NO DEFECT')).toBeDisabled();
+    expect(button('END INSPECTION')).toBeDisabled();
+    expect(button('END INSPECTION')).toHaveAccessibleDescription(LV2_HINT);
+    expect(screen.queryByText(END_HINT)).not.toBeInTheDocument();
     await openFamily();
     fireEvent.click(option(D1!.name));
-    await toast('+1 Defect');
-    fireEvent.click(button('END INSPECTION'));
     await toast('Inspeksi selesai. 1 defect tercatat');
+    expect(session().active).toBeNull();
     expect(totals(session())).toMatchObject({ qtyInspection: 1, qtyAGrade: 0, qtyDefect: 1 });
     expect(button('END INSPECTION')).toBeDisabled();
     expect(screen.getByText('Mulai inspeksi')).toBeVisible();
+    expect(button('REWORK')).toBeEnabled();
+    expect(button('NO DEFECT')).toBeEnabled();
+  });
+
+  it('PSI lv.2: UNDO after the defect tap reopens the inspection, a second UNDO cancels it (ADR-029)', async () => {
+    renderDefect();
+    await startRework();
+    await openFamily();
+    fireEvent.click(option(D1!.name));
+    await toast('Inspeksi selesai. 1 defect tercatat');
+    expect(bar('UNDO')).toBeEnabled();
+
+    fireEvent.click(bar('UNDO'));
+    await toast('Defect terakhir dibatalkan');
+    expect(session().active).toMatchObject({ type: 'REWORK', defects: [] });
+    expect(button('REWORK')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(LV2_HINT)).toBeVisible();
+    expect(totals(session())).toMatchObject({ qtyInspection: 0, qtyDefect: 0 });
+
+    fireEvent.click(bar('UNDO'));
+    await toast('Inspeksi dibatalkan');
+    expect(session().active).toBeNull();
+    expect(session().counts).toEqual({ rework: 0, bGrade: 0 });
+    expect(bar('UNDO')).toBeDisabled();
   });
 });
 
@@ -258,9 +290,8 @@ describe('NO DEFECT, PSI lv.2 (ADR-021)', () => {
     await toast('No Defect tercatat. A-Grade +1');
     await startRework();
     await openFamily();
+    // ADR-029: the defect tap ends the pair.
     fireEvent.click(option(D1!.name));
-    await toast('+1 Defect');
-    fireEvent.click(button('END INSPECTION'));
     await toast('Inspeksi selesai. 1 defect tercatat');
     for (const name of ['NO DEFECT', 'REWORK', 'B-GRADE']) expect(button(name)).toBeDisabled();
     expect(screen.getByText(/Qty Inspection sudah 2 pasang, maksimum PO ini/)).toBeVisible();
@@ -269,6 +300,8 @@ describe('NO DEFECT, PSI lv.2 (ADR-021)', () => {
 
 describe('recording defects (FR-07, FR-09)', () => {
   it('records a tap, shows its count on the row, the pill and the history', async () => {
+    // PSI lv.1: several defects per inspection (ADR-029 leaves lv.1 unchanged).
+    await asLv1();
     renderDefect();
     await startRework();
     await openFamily();
@@ -291,6 +324,8 @@ describe('recording defects (FR-07, FR-09)', () => {
   });
 
   it('lists only the current inspection while Home stays session-wide (AC-06.3, AC-09.2)', async () => {
+    // PSI lv.1: several defects per inspection (ADR-029 leaves lv.1 unchanged).
+    await asLv1();
     renderDefect();
     await startRework();
     await openFamily();
@@ -315,8 +350,8 @@ describe('recording defects (FR-07, FR-09)', () => {
     expect(historyRows().some((row) => row.textContent?.includes('REWORK'))).toBe(false);
     expect(findings(session())).toHaveLength(3);
     expect(option(D1!.name)).toHaveTextContent(/1$/);
-    // PSI lv.2: the ended REWORK pair counts, the active B-GRADE one not yet (ADR-021).
-    expect(totals(session())).toMatchObject({ qtyInspection: 1, qtyDefect: 3, qtyBGrade: 2 });
+    // PSI lv.1 enters Qty Inspection on Home (ADR-019); the findings count from both inspections.
+    expect(totals(session())).toMatchObject({ qtyInspection: null, qtyDefect: 3, qtyBGrade: 2 });
   });
 
   it('opens an area with one sub-area at its families', async () => {
@@ -331,6 +366,8 @@ describe('recording defects (FR-07, FR-09)', () => {
 
 describe('BACK, HOME, UNDO (FR-08)', () => {
   it('UNDO removes the last defect, then cancels the inspection, then is disabled (AC-08.1, AC-06.3)', async () => {
+    // PSI lv.1: several defects per inspection (ADR-029 leaves lv.1 unchanged).
+    await asLv1();
     renderDefect();
     await startRework();
     await openFamily();
@@ -349,7 +386,7 @@ describe('BACK, HOME, UNDO (FR-08)', () => {
 
     fireEvent.click(bar('UNDO'));
     await toast('Inspeksi dibatalkan');
-    expect(totals(session()).qtyInspection).toBe(0);
+    expect(session().counts).toEqual({ rework: 0, bGrade: 0 });
     expect(bar('UNDO')).toBeDisabled();
     expect(screen.getByText('Mulai inspeksi')).toBeVisible();
     expect(screen.queryByText(END_HINT)).not.toBeInTheDocument();
@@ -371,6 +408,8 @@ describe('BACK, HOME, UNDO (FR-08)', () => {
   });
 
   it('UNDO never reaches an ended inspection', async () => {
+    // PSI lv.1: several defects per inspection (ADR-029 leaves lv.1 unchanged).
+    await asLv1();
     renderDefect();
     await startRework();
     await openFamily();
@@ -379,9 +418,8 @@ describe('BACK, HOME, UNDO (FR-08)', () => {
     fireEvent.click(button('END INSPECTION'));
     await toast('Inspeksi selesai. 1 defect tercatat');
     expect(bar('UNDO')).toBeDisabled();
-    // The ended inspection's findings leave the list; PSI lv.2 keeps only the NO DEFECT row (ADR-023).
-    expect(historyRows()).toHaveLength(1);
-    expect(historyRows()[0]).toHaveTextContent('NO DEFECT');
+    // The ended inspection's findings leave the list.
+    expect(historyRows()).toHaveLength(0);
   });
 
   it('BACK goes up one level, a crumb goes to its level, and BACK at the top returns Home', async () => {
@@ -438,12 +476,11 @@ describe('NO DEFECT total, S6a (PSI lv.2, ADR-023)', () => {
   const setEvents = async () =>
     (await db.events.toArray()).filter((e) => e.type === 'SET_NO_DEFECT');
 
+  /** One REWORK pair; PSI lv.2 ends it with its defect tap (ADR-029). */
   async function endedRework() {
     await startRework();
     await openFamily();
     fireEvent.click(option(D1!.name));
-    await toast('+1 Defect');
-    fireEvent.click(button('END INSPECTION'));
     await toast('Inspeksi selesai. 1 defect tercatat');
   }
 
@@ -577,6 +614,8 @@ describe('NO DEFECT total, S6a (PSI lv.2, ADR-023)', () => {
 
 describe('ADR-026 CTQ / FTW catalogue', () => {
   it('opens Upper as a modal, records code and description, counts, cancels and goes BACK through the modal', async () => {
+    // PSI lv.1: several defects per inspection (ADR-029 leaves lv.1 unchanged).
+    await asLv1();
     renderDefect(catalogue);
     await startRework();
     fireEvent.click(pill('300 UPPER'));
@@ -600,6 +639,8 @@ describe('ADR-026 CTQ / FTW catalogue', () => {
   });
 
   it('skips implicit sub-areas and requires an explicit defect tap for 1400 and 360', async () => {
+    // PSI lv.1: several defects per inspection (ADR-029 leaves lv.1 unchanged).
+    await asLv1();
     renderDefect(catalogue);
     await startRework();
     fireEvent.click(pill('100 PACKING AND LABELING'));
@@ -628,6 +669,8 @@ describe('ADR-026 CTQ / FTW catalogue', () => {
 });
 
 it('keeps the FTW list ready for repeated taps', async () => {
+  // PSI lv.1: several defects per inspection (ADR-029 leaves lv.1 unchanged).
+  await asLv1();
   renderDefect(catalogue);
   await startRework();
   fireEvent.click(pill('300 UPPER'));
@@ -654,7 +697,29 @@ describe('S6b soiling area modal (ADR-027, doc 05 §11.3a)', () => {
       name: 'UPPER APPEARANCE : CONTAMINATION (Stains, printing mark)',
     });
 
+  it('PSI lv.2: a B-GRADE defect from the soiling modal ends the inspection too (ADR-029, ADR-027)', async () => {
+    renderDefect(soilingCatalogue);
+    fireEvent.click(button('B-GRADE'));
+    await toast('Inspeksi B-GRADE dimulai');
+    await appearance();
+    fireEvent.click(within(pick()).getByRole('button', { name: /340\.01/ }));
+    const modal = await soilingModal();
+    fireEvent.click(within(modal).getByRole('button', { name: /TOE CAP/ }));
+    await toast('Inspeksi selesai. 1 defect tercatat');
+    expect(session().active).toBeNull();
+    expect(findings(session())).toEqual([
+      expect.objectContaining({
+        defectId: '340.01',
+        soilingAreaId: 'S05',
+        inspectionType: 'B-GRADE',
+      }),
+    ]);
+    expect(totals(session())).toMatchObject({ qtyInspection: 1, qtyBGrade: 1 });
+  });
+
   it('asks for the soiling area; each choice is one finding with its own history row; the row counts both', async () => {
+    // PSI lv.1: several defects per inspection (ADR-029 leaves lv.1 unchanged).
+    await asLv1();
     renderDefect(soilingCatalogue);
     await startRework();
     await appearance();
@@ -710,6 +775,8 @@ describe('S6b soiling area modal (ADR-027, doc 05 §11.3a)', () => {
   });
 
   it('over cement offers only its own soiling areas; a defect without a list is recorded at once', async () => {
+    // PSI lv.1: several defects per inspection (ADR-029 leaves lv.1 unchanged).
+    await asLv1();
     renderDefect(soilingCatalogue);
     await startRework();
     await appearance();

@@ -196,7 +196,10 @@ export function DefectScreen({ po, balance }: DefectScreenProps) {
   const undo = () =>
     run({ type: 'UNDO' }, ({ before, after }) => {
       vibrate();
-      if (before.undo === 'DEFECT') {
+      if (before.undo === 'DEFECT_END') {
+        // ADR-029: the PSI lv.2 inspection its defect tap ended is open again, without that defect.
+        toast('Defect terakhir dibatalkan');
+      } else if (before.undo === 'DEFECT') {
         const last = before.active?.defects.at(-1);
         if (
           last &&
@@ -221,12 +224,21 @@ export function DefectScreen({ po, balance }: DefectScreenProps) {
 
   const save = (entry: AreaMapEntry, soilingAreaId?: string) => {
     setOptionFlash((f) => ({ key: entry.defectId, n: (f?.n ?? 0) + 1 }));
-    run({ type: 'DEFECT', entry, ...(soilingAreaId ? { soilingAreaId } : {}) }, ({ before }) => {
-      vibrate();
-      const type = before.active?.type ?? 'REWORK';
-      flashHistory(historyKey({ ...entry, inspectionType: type, soilingAreaId }));
-      toast(type === 'B-GRADE' ? '+1 Defect dan B-Grade' : '+1 Defect');
-    });
+    run(
+      { type: 'DEFECT', entry, ...(soilingAreaId ? { soilingAreaId } : {}) },
+      ({ before, after }) => {
+        vibrate();
+        const type = before.active?.type ?? 'REWORK';
+        if (!after.active) {
+          // ADR-029: PSI lv.2 records one defect per inspection; that tap ended it.
+          go(NO_PATH);
+          toast('Inspeksi selesai. 1 defect tercatat');
+          return;
+        }
+        flashHistory(historyKey({ ...entry, inspectionType: type, soilingAreaId }));
+        toast(type === 'B-GRADE' ? '+1 Defect dan B-Grade' : '+1 Defect');
+      },
+    );
   };
   /** A defect with soiling areas opens S6b first; any other is recorded at once (doc 05 §11.3a). */
   const record = (entry: AreaMapEntry) => {
@@ -300,7 +312,10 @@ export function DefectScreen({ po, balance }: DefectScreenProps) {
         />
         {endHint ? (
           <p id={endHintId} className="defect__end-hint">
-            Catat minimal 1 defect sebelum END INSPECTION.
+            {tapped
+              ? // ADR-029: the defect tap of PSI lv.2 ends the inspection.
+                'Pilih 1 defect; inspeksi selesai otomatis.'
+              : 'Catat minimal 1 defect sebelum END INSPECTION.'}
           </p>
         ) : null}
       </Pane>

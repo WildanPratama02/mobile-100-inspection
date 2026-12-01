@@ -16,6 +16,7 @@ import {
   defectRows,
   countingMode,
   emptySession,
+  findingQtyMax,
   findings,
   formatCount,
   formatPartial,
@@ -619,6 +620,7 @@ export function HomeScreen({
           recorded={session.state.recorded}
           activeSeq={active?.startedSeq}
           mapping={mapping}
+          maxQtyOf={(seq) => findingQtyMax(session.state, seq, po)}
           onClose={close}
           onApply={async (defectSeq, correction) => {
             const result = await tap(po.po, {

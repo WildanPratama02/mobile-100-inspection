@@ -535,7 +535,7 @@ export function createAppStore(
             command.type === 'SET_DEFECT_QTY'
               ? setDefectQty(state, command.entry, command.qty, listed)
               : command.type === 'SET_FINDING_QTY'
-                ? setFindingQty(state, command.defectSeq, command.qty)
+                ? setFindingQty(state, command.defectSeq, command.qty, listed)
                 : [toPayload(state, command, listed)].filter((payload) => payload !== null);
           if (!payloads?.length) return null;
 

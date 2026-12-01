@@ -481,7 +481,8 @@ export function applyEvent(state: SessionState, event: SessionEvent): SessionSta
   const next = foldEvent(state, event);
   // `ended` lives only as long as UNDO can reopen it (ADR-029).
   if (next.ended && next.undo !== 'DEFECT_END') {
-    const { ended: _ended, ...rest } = next;
+    const rest: SessionState = { ...next };
+    delete rest.ended;
     return rest;
   }
   return next;

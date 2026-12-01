@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
+  applyEvent,
   defaultMapping,
   findings,
   formatPartial,
@@ -10,7 +11,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../app/toast';
 import { ALL_PO_MASTER } from '../data/fixtures/pos';
-import { listOutboxPhotos } from '../db/repo';
+import { appendEvent, listOutboxPhotos } from '../db/repo';
 import { createDb, type Auth, type M100Db, type OutboxRow } from '../db/schema';
 import type { OutboxSender } from '../outbox/sender';
 import { OutboxSenderContext } from '../outbox/useOutboxSender';
@@ -86,9 +87,48 @@ function renderHome(auth: Auth = AUTH) {
 async function tap(po: string, ...commands: TapCommand[]) {
   for (const command of commands) {
     await act(async () => {
+      if (command.type === 'DEFECT' && store.getState().auth?.level === 'PSI lv.2') {
+        await olderDefect(po, command);
+        return;
+      }
       expect(await store.getState().tap(po, command)).not.toBeNull();
     });
   }
+}
+
+/**
+ * A PSI lv.2 defect tap as an app version before ADR-029 stored it: any number per inspection, ended with END
+ * INSPECTION. Such sessions stay valid and Home shows them as before (ADR-029 decision 4), so the Home figures here
+ * keep their meaning; the one-defect input of ADR-029 is covered by DefectScreen.test.tsx.
+ */
+async function olderDefect(po: string, command: Extract<TapCommand, { type: 'DEFECT' }>) {
+  const { auth, sessions } = store.getState();
+  const open = sessions[po];
+  if (!auth || !open?.state.active) throw new Error('Tap not allowed');
+  const { areaId, subAreaId, familyId, defectId } = command.entry;
+  const payload = {
+    type: 'DEFECT' as const,
+    areaId,
+    subAreaId,
+    familyId,
+    defectId,
+    ...(command.soilingAreaId ? { soilingAreaId: command.soilingAreaId } : {}),
+  };
+  const { sessionId, seq, at } = await appendEvent(
+    db,
+    auth.username,
+    open.session.id,
+    payload,
+    new Date().toISOString(),
+  );
+  // As the store folds a tap: the event is stored, the session state follows; photos stay as they are.
+  const stored = { ...payload, sessionId, seq, at };
+  store.setState((s) => ({
+    sessions: {
+      ...s.sessions,
+      [po]: { ...open, events: [...open.events, stored], state: applyEvent(open.state, stored) },
+    },
+  }));
 }
 
 const defect = (e: AreaMapEntry): TapCommand => ({ type: 'DEFECT', entry: e });
@@ -547,7 +587,7 @@ describe('photos (FR-10, doc 05 §12)', () => {
   async function withDefects(...entries: AreaMapEntry[]) {
     await store.getState().addPo(PO, null);
     await store.getState().tap(PO.po, START_REWORK);
-    for (const e of entries) await store.getState().tap(PO.po, defect(e));
+    for (const e of entries) await tap(PO.po, defect(e));
   }
 
   it('marks a row without a photo and counts the missing photos (AC-10.3)', async () => {
@@ -1370,6 +1410,8 @@ describe('ALL DEFECT per soiling area (ADR-027)', () => {
     expect(within(rows[1]!).getByRole('button', { name: 'Foto wajib' })).toBeInTheDocument();
     expect(screen.getByText('2 foto belum ada.')).toBeInTheDocument();
 
+    // PSI lv.2 (ADR-029): QTY DEFECT adds whole pairs, so the inspection is ended first.
+    await tap(PO.po, END);
     const editQty = async (qty: string, reducing = false) => {
       fireEvent.click(screen.getByRole('button', { name: /^Ubah atau hapus defect .*TOE CAP$/ }));
       fireEvent.click(screen.getByRole('button', { name: 'Ubah QTY DEFECT' }));
@@ -1384,7 +1426,8 @@ describe('ALL DEFECT per soiling area (ADR-027)', () => {
     };
     await editQty('4');
     expect(stat('Qty Defect')).toBe('7');
-    expect(stat('INSPECTION REWORK QTY')).toBe('1');
+    // Two new REWORK pairs of one finding each.
+    expect(stat('INSPECTION REWORK QTY')).toBe('3');
     await editQty('1', true);
     expect(stat('Qty Defect')).toBe('4');
     expect(stat('INSPECTION REWORK QTY')).toBe('1');
@@ -1394,7 +1437,6 @@ describe('ALL DEFECT per soiling area (ADR-027)', () => {
       await store.getState().savePhoto(PO.po, '340.01', photo);
       await store.getState().savePhoto(PO.po, '320.01', photo);
     });
-    await tap(PO.po, END);
     const reloaded = createAppStore(db);
     await reloaded.getState().hydrate();
     const session = reloaded.getState().sessions[PO.po]!;
