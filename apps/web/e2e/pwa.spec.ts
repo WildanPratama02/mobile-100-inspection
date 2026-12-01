@@ -34,6 +34,27 @@ async function firstLaunch(page: Page) {
   });
 }
 
+test('shows a way to reopen the app when the startup bundle is temporarily unavailable', async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+  try {
+    const page = await context.newPage();
+    const mainScript = /\/assets\/index-[\w-]+\.js$/;
+    await page.route(mainScript, (route) => route.fulfill({ status: 404 }));
+    await page.goto('/');
+    await expect(page.getByRole('status')).toHaveText('Membuka aplikasi inspeksi…');
+    await page.unroute(mainScript);
+    await page.getByRole('link', { name: 'Muat ulang aplikasi' }).click();
+    await expect(
+      page.getByText('Tablet ini belum terdaftar. Buka tautan setup dari admin.'),
+    ).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
 test('is installable: manifest, icons and an active service worker', async ({ page }) => {
   await firstLaunch(page);
   const cdp = await page.context().newCDPSession(page);

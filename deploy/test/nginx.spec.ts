@@ -73,6 +73,7 @@ describe('linux/m100.conf', () => {
       'location /admin/assets/',
       'location /admin/',
       'location /assets/',
+      'location @m100_tablet_asset_missing',
       'location /',
     ]);
     for (const opening of openings) {
@@ -82,12 +83,23 @@ describe('linux/m100.conf', () => {
 
   it('uses the cache rules of cache-control.json', () => {
     const cache = (opening: string) =>
-      /add_header Cache-Control "([^"]+)" always;/.exec(block(tls, opening))?.[1];
+      /add_header Cache-Control "([^"]+)"(?: always)?;/.exec(block(tls, opening))?.[1];
     expect(cache('location /v1/')).toBe(cacheControl.api);
     expect(cache('location /assets/')).toBe(cacheControl.hashedAssets);
     expect(cache('location /admin/assets/')).toBe(cacheControl.hashedAssets);
     expect(cache('location /admin/')).toBe(cacheControl.appShell);
     expect(cache('location /')).toBe(cacheControl.appShell);
+  });
+
+  it('serves assets from the outgoing tablet release and prevents caching a missing asset', () => {
+    const assets = block(tls, 'location /assets/');
+    const missing = block(tls, 'location @m100_tablet_asset_missing');
+    expect(assets).toContain('root /opt/m100;');
+    expect(assets).toContain(
+      'try_files /current/web$uri /asset-fallback/web$uri @m100_tablet_asset_missing;',
+    );
+    expect(missing).toContain('add_header Cache-Control "no-store" always;');
+    expect(missing).toContain('return 404;');
   });
 
   it('serves the tablet app and the admin app from the release folders', () => {

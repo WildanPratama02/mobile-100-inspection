@@ -47,6 +47,17 @@ sudo bash /opt/m100/current/deploy/linux/upgrade.sh --rollback     # bila perlu 
 
 `upgrade.sh` membuat backup `pre-upgrade`, membongkar rilis ke `/opt/m100/releases/<versi>`, menjalankan migrasi, memindah symlink `current`, restart `m100-api`, dan menunggu `/v1/health` selama 60 detik; bila tidak sehat, symlink dikembalikan. Rilis disimpan 5 terakhir. Perubahan `deploy/linux/m100.conf` tidak diterapkan otomatis: file barunya disimpan sebagai `/etc/nginx/conf.d/m100.conf.new`; bandingkan, salin, `nginx -t`, reload.
 
+**Pertama kali memasang dukungan aset tablet lintas rilis**, jalankan skrip upgrade dari paket baru agar symlink `/opt/m100/asset-fallback` langsung dibuat. Gunakan arsip yang sudah diperiksa dengan checksum.
+
+```bash
+paket="$HOME/upload/m100-<versi baru>.tar.gz"
+staging="$(mktemp -d)"
+tar -xzf "$paket" -C "$staging" ./deploy/linux/upgrade.sh &&
+  sudo bash "$staging/deploy/linux/upgrade.sh" "$paket"
+```
+
+Bandingkan `m100.conf.new` dengan konfigurasi aktif dan terapkan perubahan pada `location /assets/` beserta `@m100_tablet_asset_missing`. Uji dengan `sudo nginx -t` sebelum `sudo systemctl reload nginx`. Nginx dapat menyajikan file ber-hash dari versi yang baru saja dinonaktifkan, termasuk setelah rollback. Respons 404 untuk aset diberi `Cache-Control: no-store`.
+
 **Perintah harian**: `m100.sh status | logs | health | backup | sweep --dry-run | device-add --label "..." | device-list | device-revoke | import-master --dir ...`.
 
 **Catatan Node.js 26.** Proyek diuji pada Node 22 LTS (`engines`). Rilis tidak memeriksa `engines` (tanpa pnpm di server) dan `@node-rs/argon2` memakai N-API yang stabil antar versi, jadi Node 26 seharusnya jalan, tetapi **belum teruji**. Setelah instalasi, uji login admin (argon2), submit PO dengan foto, backup dan restore sebelum dipakai produksi. Bila ada masalah, pasang Node 22 (`dnf module`/NodeSource) dan jalankan ulang `install.sh` (menulis ulang path `node` di unit systemd).

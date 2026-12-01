@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createApiSources } from './api/apiSources';
 import { DataSourcesContext, useDataSources } from './app/dataSources';
 import { useOnline } from './app/useOnline';
@@ -90,6 +90,7 @@ function Screens() {
   const store = useAppStoreApi();
   const sources = useDataSources();
   const [onSetup] = useState(() => window.location.pathname === SETUP_PATH);
+  const [storageFailed, setStorageFailed] = useState(false);
   const status = useAppStore((s) => s.status);
   const deviceKey = useAppStore((s) => s.deviceKey);
   const auth = useAppStore((s) => s.auth);
@@ -134,13 +135,31 @@ function Screens() {
   );
   useFailedOutboxToast();
 
-  useEffect(() => {
+  const hydrate = useCallback(() => {
     // Restore the device key and the logged-in PSI's POs, sessions and screen from IndexedDB (doc 03 §4.3).
-    store.getState().hydrate().catch(console.error);
+    store
+      .getState()
+      .hydrate()
+      .catch((error: unknown) => {
+        console.error(error);
+        setStorageFailed(true);
+      });
   }, [store]);
+  useEffect(hydrate, [hydrate]);
 
   if (onSetup) return <SetupScreen />;
-  if (status === 'loading') return <main className="app-screen" />;
+  if (status === 'loading') {
+    return (
+      <StartScreen
+        failed={storageFailed}
+        problem="LOCAL_DATA_UNAVAILABLE"
+        onRetry={() => {
+          setStorageFailed(false);
+          hydrate();
+        }}
+      />
+    );
+  }
   if (!deviceKey) return <NotRegisteredScreen />;
   return (
     <MappingContext.Provider value={mapping}>
