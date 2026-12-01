@@ -12,6 +12,7 @@ import { FactoriesCells } from './screens/FactoriesCells';
 import { Login } from './screens/Login';
 import { Pos } from './screens/Pos';
 import { PsiUsers } from './screens/PsiUsers';
+import { Shas } from './screens/Shas';
 import { SubmissionCorrection } from './screens/SubmissionCorrection';
 import { SubmissionDetail } from './screens/SubmissionDetail';
 import { Submissions } from './screens/Submissions';
@@ -32,6 +33,8 @@ function Screen({ route }: { route: Route }) {
       return <Pos />;
     case 'defects':
       return <Defects />;
+    case 'shas':
+      return <Shas />;
     case 'admins':
       return <Admins />;
     case 'audit-log':

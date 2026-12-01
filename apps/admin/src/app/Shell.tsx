@@ -17,6 +17,7 @@ const NAV: { route: Route; label: string; match: Route['name'][] }[] = [
   { route: { name: 'factories' }, label: 'Factory & cell', match: ['factories'] },
   { route: { name: 'pos' }, label: 'PO', match: ['pos'] },
   { route: { name: 'defects' }, label: 'Defect & area map', match: ['defects'] },
+  { route: { name: 'shas' }, label: 'SHAS', match: ['shas'] },
   { route: { name: 'admins' }, label: 'Admin', match: ['admins'] },
   { route: { name: 'audit-log' }, label: 'Audit log', match: ['audit-log'] },
 ];

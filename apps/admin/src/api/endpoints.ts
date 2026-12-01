@@ -20,6 +20,10 @@ import type {
   AuditFilter,
   AuditLogEntry,
   ImportReport,
+  AdminShasList,
+  ShasImportReport,
+  ShasPoMatch,
+  ShasUploadResult,
   Page,
   RevisionHistoryEntry,
   PsiLevel,
@@ -175,3 +179,34 @@ export const saveCatalogue = (
     body,
   });
 export const catalogueTemplateUrl = API_BASE + '/area-map/template';
+
+// A8 SHAS (ADR-028, doc 04 §8.3): any admin.
+export const listShas = (filter: { q?: string; missing?: boolean } = {}) =>
+  request<AdminShasList>('/shas', { query: { q: filter.q, missing: filter.missing || undefined } });
+export const findShasPos = (q: string) =>
+  request<{ items: ShasPoMatch[] }>('/shas/pos', { query: { q } });
+export function importShas(file: File, dryRun: boolean): Promise<ShasImportReport> {
+  const form = new FormData();
+  form.append('file', file);
+  return request<ShasImportReport>('/shas/import', {
+    method: 'POST',
+    body: form,
+    query: { dryRun },
+  });
+}
+/** 1–10 PDFs; `serviceIdentifier` only with one file (doc 04 §8.3). */
+export function uploadShas(
+  files: readonly File[],
+  serviceIdentifier?: string,
+): Promise<{ results: ShasUploadResult[] }> {
+  const form = new FormData();
+  if (serviceIdentifier !== undefined) form.append('serviceIdentifier', serviceIdentifier);
+  for (const file of files) form.append('file', file);
+  return request<{ results: ShasUploadResult[] }>('/shas/files', { method: 'POST', body: form });
+}
+export const deleteShas = (serviceIdentifier: string) =>
+  request<{ deleted: true }>(`/shas/${encodeURIComponent(serviceIdentifier)}`, {
+    method: 'DELETE',
+  });
+export const shasFileUrl = (serviceIdentifier: string) =>
+  `${API_BASE}/shas/${encodeURIComponent(serviceIdentifier)}/file`;

@@ -552,7 +552,9 @@ As built: `pdfjs-dist` 6.5.438 (released 1 Nov 2026). `src/shas/shasChecker.ts` 
 
 ### T12.5 Admin app
 A8 SHAS (doc 05 §20.7): summary, IMPOR MAPPING (3-step flow), UPLOAD PDF (several files, 10 per request), the documents table with LIHAT, GANTI PDF, HAPUS, Cari PO.
-- [ ] Playwright: an admin (not Super Admin) imports a small mapping, uploads two PDFs, one replaced; a tablet `GET /pos/{po}/shas` then returns the new SHA-256; HAPUS of a used document is not offered, of an unused one deletes it; each step is in the audit log.
+- [x] Playwright: an admin (not Super Admin) imports a small mapping, uploads two PDFs, one replaced; a tablet `GET /pos/{po}/shas` then returns the new SHA-256; HAPUS of a used document is not offered, of an unused one deletes it; each step is in the audit log.
+
+As built: `apps/admin/src/screens/Shas.tsx` (route `/admin/shas`, menu item SHAS after Defect & area map): the summary, the note on the 30 minutes, search and the filter "Hanya yang belum ada PDF", the documents table (LIHAT opens `/v1/admin/shas/{id}/file` in a new tab; GANTI PDF / UPLOAD PDF send one file for that Service Identifier; HAPUS only at 0 POs, through a confirmation), Cari PO, the 3-step mapping import with its own report (the counts of `ShasImportReport`, including Tanpa SHAS) and a confirmation naming the POs removed from the mapping, and UPLOAD PDF (several files, matched in the browser as the API matches, files over 20 MB or without a match not sent, 10 per request, the result per file). Endpoints and types in `src/api/`. Tests: `src/screens/shas.test.tsx` (8), `e2e/shas.spec.ts` (1: import with TIDAK ADA DI SHAS, upload of two PDFs, replacement read by a tablet, delete of an unused document, the audit rows). Admin Vitest 68, admin Playwright 42 passed.
 
 ### T12.6 Regression and release
 - [ ] `pnpm test`, `pnpm e2e`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check`; `pnpm release` from a clean commit (migrations 0001–0013).

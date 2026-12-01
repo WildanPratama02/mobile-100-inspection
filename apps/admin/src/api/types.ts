@@ -304,3 +304,53 @@ export interface AuditFilter {
   to: string;
   actor: string;
 }
+
+/** `AdminShasDocument` of `04-openapi.yaml` (ADR-028). */
+export interface AdminShasDocument {
+  serviceIdentifier: string;
+  fileName: string;
+  poCount: number;
+  hasPdf: boolean;
+  sizeBytes: number | null;
+  sha256: string | null;
+  uploadedAt: string | null;
+  uploadedBy: string | null;
+}
+
+export interface AdminShasList {
+  items: AdminShasDocument[];
+  totals: { pos: number; documents: number; withPdf: number };
+}
+
+export interface ShasPoMatch {
+  po: string;
+  serviceIdentifier: string;
+  fileName: string;
+  hasPdf: boolean;
+}
+
+/** `ShasImportReport` of `04-openapi.yaml`. */
+export interface ShasImportReport {
+  dryRun: boolean;
+  counts: {
+    read: number;
+    skipped: number;
+    noShas: number;
+    added: number;
+    changed: number;
+    removed: number;
+    unchanged: number;
+    documentsAdded: number;
+    documentsRenamed: number;
+  };
+  errors: { row: number; message: string }[];
+}
+
+/** `ShasUploadResult` of `04-openapi.yaml`. */
+export interface ShasUploadResult {
+  fileName: string;
+  serviceIdentifier?: string;
+  status: 'uploaded' | 'unchanged' | 'error';
+  code?: 'NOT_PDF' | 'TOO_LARGE' | 'NO_MATCH';
+  detail?: string;
+}
