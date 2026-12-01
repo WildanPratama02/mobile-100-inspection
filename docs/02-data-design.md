@@ -338,7 +338,347 @@ Every change writes an `audit_log` row (`at`, `actor`, `action`, `entity`, `enti
 
 **SHAS import** (ADR-028 decision 2). A CSV (UTF-8, BOM allowed, `,` separator, RFC 4180 quoting: file names may hold commas) or an XLSX (first sheet), ≤ 20 MB, with the header row `PO`, `Service Identifier`, `File SHAS` (trimmed, case ignored). Each field is trimmed; the PO is kept as text. `File SHAS` = `TIDAK ADA DI SHAS` (ignoring case) says the customer has no SHAS: the row is valid and its PO is **not** mapped, counted as `noShas` (decided 1 Dec 2026; the tablet then shows "SHAS belum tersedia untuk PO ini."). A file without data rows is refused, also as a dry run (decided 1 Dec 2026). Errors per row: an empty field; a Service Identifier outside the pattern of §3.8 or not a safe store key segment (doc 02 §7); a file name neither ending in `.pdf` nor the marker; a PO given twice with different Service Identifiers; a Service Identifier given twice with different file names (the marker counting as a file name); every row involved is an error. A row equal to an earlier one is skipped. The dry run returns the counts `read`, `skipped`, `noShas`, `added` (POs new to the mapping), `changed` (another Service Identifier), `removed` (mapped POs missing from the file), `unchanged`, `documentsAdded`, `documentsRenamed` (a stored Service Identifier with another file name) and the errors; with any error nothing is applied (AC-14.9). The real run, in one transaction: upsert `shas_documents` (new rows without PDF, a changed `file_name` updated, the PDF kept), upsert `po_shas_map`, delete the `po_shas_map` rows of POs not in the file, one `audit_log` row `shas.import` with the counts and the file name. Documents no PO uses stay. A real run that changes nothing writes no audit row (doc 04 §8).
 
-**SHAS PDF upload** (ADR-028 decision 3). Each file is matched to a `shas_documents` row by `file_name` (case-insensitive, after Unicode NFC), else by the pattern `^SHAS - (<Service Identifier>) - .*.pdf$` (case-insensitive; the Service Identifier itself as stored), unless the request names the Service Identifier (one file only). A file must start with `%PDF-` and be 1 byte … 20 MB. Per file: put the object (§7), then in one transaction update the row (`store_key`, `size_bytes`, `sha256`, `uploaded_at`, `uploaded_by`) and write `shas.upload` (Service Identifier, file name, old and new SHA-256, size); then delete the old object. Same SHA-256 as stored: nothing is written (`unchanged`). A crash between the put and the transaction, or a failed delete of the old object, leaves an object no row points to under `shas/`; the sweep does not look there and `PhotoStore` cannot list one folder, so such a leftover stays (a few MB, rare) and is logged. **Delete** of a document: refused (`409 IN_USE`) while a `po_shas_map` row uses it; otherwise the row is deleted with `shas.delete` in one transaction, then its objects.
+**SHAS PDF upload** (ADR-028 decision 3). Each file is matched to a `shas_documents` row by `file_name` (case-insensitive, after Unicode NFC), else by the pattern `^SHAS - (<Service Identifier>) - .*\.pdf# PSI Inspection Report — Data Design (PostgreSQL and object storage)
+
+| | |
+|---|---|
+| Version | 2.7 — 1 Dec 2026 (ADR-028): SHAS mapping and documents (§3.8), SHAS import and administration (§5.2), SHAS PDFs in the photo store (§7), capacity (§11), migration 0013. 2.6 — 28 Nov 2026 (ADR-027): soiling areas and the soiling map (§3.7), the soiling area of a finding (§4.2), the `Soiling Areas` import sheet (§5.1a), the soiling columns of `v_findings` (§8), migration 0010. 2.5 — 28 Nov 2026 (ADR-026): adidas CTQ / FTW catalogue in the master tables (§3.4–§3.6), legacy map, archive and layered delete, `admins.role` (§5), catalogue import format (§5.1), catalogue columns of the views (§8), migration 0009. 2.4 — 19 Nov 2026 (ADR-024): submission revisions (§4.4), the correction write (§6.5), revision photo keys and tablet read-back (§7), views on the effective version (§8), migration 0008. 2.3 — 30 Oct 2026 (ADR-022): `qty_rework_approved`, `photo_rule`, migration 0007, photo per defect and report fields. v2.2 — 29 Oct 2026: PSI lv.2 rows are `counting_rule = 'ADR-008'` again (ADR-021, §4.1); no schema change. 2.1 — 27–28 Oct 2026: Qty Inspection entered by the PSI, Qty A-Grade = Qty Inspection − Qty Defect (ADR-019 as revised 28 Oct 2026): `counting_rule` column, `qty_no_defect` nullable, checks per rule (§4.1, §6.3, §9). v2.0 rewritten 20 Oct 2026 for ADR-018 (v1.0, the Google Sheets design, is superseded) |
+| Date | 1 Dec 2026 |
+| Database | PostgreSQL 16, database `m100`, schema `public`, time zone `Asia/Jakarta` for sessions, all timestamps stored as `timestamptz` |
+| Photos | An object store behind the `PhotoStore` interface (S3 API; MinIO or another S3-compatible store, or a plain folder), bucket `m100-photos` |
+| Based on | A full read of the old spreadsheet on 16 Oct 2026 (its findings are kept in §2 where they still matter) and ADR-018 |
+| Related | ADR-003, 006, 008, 009, 013, 018, 019, 021, 022, 023, 024, 026, 027, 028 in [07 Decision Log](07-decision-log.md); FR-01…FR-18 in [01 PRD](01-prd.md); [03 TDD](03-tdd.md) §5 |
+
+This document says what is stored, where, and how a submission is written. PSI Inspection Report no longer reads or writes the "100%INLINE IMPACTIVA" spreadsheet or any Google service (ADR-018). Historical AppSheet data stays in that spreadsheet and is not migrated.
+
+## 1. Overview
+
+```mermaid
+erDiagram
+  psi_users ||--o{ submissions : "username, level (copied)"
+  pos ||--o{ submissions : "po (copied)"
+  devices ||--o{ submissions : "device_id"
+  submissions ||--o{ submission_findings : has
+  submissions ||--o{ submission_photos : has
+  defects ||--o{ area_map : "maps"
+  sub_areas ||--o{ area_map : "in"
+  families ||--o{ area_map : "of"
+  areas ||--o{ sub_areas : has
+  factories ||--o{ cells : has
+```
+
+| Group | Tables | Written by |
+|---|---|---|
+| Master data | `psi_users`, `factories`, `cells`, `pos`, `defects`, `areas`, `sub_areas`, `families`, `area_map` | One-time import, then the admin app (§5) |
+| Submissions | `submissions`, `submission_findings`, `submission_photos` | The API, once per Submit PO (§6) |
+| Operations | `devices`, `admins`, `audit_log`, `settings` | The admin app and scripts |
+| Reporting | views `v_submissions`, `v_findings`, `v_defect_totals`, `v_top5` | Read-only (§8) |
+| Photos | objects in the photo store | The API |
+
+Rules that hold for every table: primary keys are explicit; text copied from a master table into a submission is a **snapshot** (so later edits to master data never change history); no table has `ON DELETE CASCADE` from master data to submissions; submissions are never updated or deleted.
+
+## 2. What the old data taught us (kept)
+
+These findings from the old spreadsheet still shape the rules below.
+
+| # | Finding | Rule here |
+|---|---|---|
+| D1 | A PSI session has 0–24 distinct defects (median 10); one pair can carry several defects. | No slot limit any more: findings are rows (§4). |
+| D2 | `QTY INSPECTION` ≠ `A-GRADE` + `TOTAL DEFECT` under ADR-008, so RFT + Defect Rate ≠ 100%. | Stored as computed by the row's `counting_rule` (ADR-008 or ADR-019; §6.3, §9). |
+| D3 | PO fields (`MODEL`, `DESTINATION`) carried non-breaking spaces copied from the PO master. | Master text is stored **as imported**, never trimmed or normalised by the import; the search ignores them (§3.3). |
+| D4 | 132 historical slots held hand-typed defect names outside `DEFECT_LIST`. | PSI Inspection Report writes only defects that exist in `defects`. |
+| D5 | `PARTIAL OF QTY PO` was free text (`1`, `1200`, `P1 1200`). | Two structured numbers (§4.1); the text form `P1 1.200 OF 10.002` is a derived display value (§4.1). |
+| D6 | 99% of old slots had photos, at both levels. | ADR-022: one photo per defect with a finding, PSI lv.2 only; older payloads retain Top 5 (§4.3). |
+
+## 3. Master data
+
+All master tables have `id` or a natural key, `active boolean` (inactive rows are hidden but kept, because submissions refer to them), `created_at`, `updated_at`. A single row in `settings` (`key = 'master_version'`) is a counter incremented **in the same transaction** as any master change; the tablet's `/master-data` ETag is derived from it.
+
+### 3.1 `psi_users`
+
+| Column | Type | Rule |
+|---|---|---|
+| `id` | `integer` identity PK | |
+| `username` | `text` not null | Exactly as shown on screen; no NIK (ADR-006) |
+| `level` | `text` not null | `PSI lv.1` or `PSI lv.2` (check constraint) |
+| `active` | `boolean` | default true |
+
+Unique on (`username`, `level`). The login list (FR-01) is the active rows sorted by `username`, each shown with its level. A name present at both levels appears twice, once per level.
+
+Import rule from the old `USER_LIST`: keep only `TYPE INSPECTION` in (`PSI lv.1`, `PSI lv.2`), de-duplicate on (`USERNAME`, `TYPE INSPECTION`). On 16 Oct 2026 this gives 14 people (6 lv.1, 8 lv.2); `ROIS FATHUR ROHIM` (listed twice) and `EVA JULIYANI` (also a CFA) each appear once.
+
+### 3.2 `factories` and `cells`
+
+| Table | Columns |
+|---|---|
+| `factories` | `id` PK, `name` unique (`F 1` … `F 5`), `active` |
+| `cells` | `id` PK, `factory_id` FK, `code` unique (`F3-10`), `active` |
+
+Only factories of the form `F <number>` are offered at login (decided 16 Oct 2026); `PWA` and `BOTTOM` from the old `DB_CELL` are not imported. A factory with a single active cell has it selected automatically (FR-01.3).
+
+### 3.3 `pos`
+
+| Column | Type | Rule |
+|---|---|---|
+| `po` | `text` PK | Keeps leading zeros and prefixes (`0902028839`, `CX-0902368685`); never converted to a number (AC-03.5) |
+| `article`, `model`, `destination` | `text` | As imported |
+| `order_qty` | `integer` not null | ≥ 1 |
+| `podd`, `crd` | `date` null | Old ISO text `2026-01-12`; null if empty or unreadable |
+| `finished` | `boolean` | From old `FINISH PRODUCTION` / `Balance Prod` if imported (PRD OQ-06 decides whether it filters) |
+| `active` | `boolean` | |
+| `source` | `text` | `import:<file>` or `admin` |
+
+33,996 rows from the export of 21 Oct 2026: 34,230 non-empty `ALL_PO_MASTER` rows, 3 identical duplicates merged, 231 rows of 91 conflicting PO numbers skipped (§5.1). The sheet's used range is about 71,500 rows, but the rest are blank. **Search (FR-03.2):** case-insensitive substring match on `po`, `article`, `model`, after 3 characters, at most 20 rows. Implemented with the `pg_trgm` extension and one GIN index on `lower(po || ' ' || article || ' ' || model)`; non-breaking spaces are replaced by spaces **in the index expression only**, never in the stored data.
+
+### 3.4 `defects`
+
+| Column | Type | Rule |
+|---|---|---|
+| `id` | `text` PK | **FTW Defect Code** (`100.01`, `320.04`, `360`, `1400`; check `^[0-9]{3,4}(\.[0-9]{2})?$`) for the adidas catalogue (ADR-026); `D001` … `D098` for the archived old catalogue (ADR-009, check `^D[0-9]{3}$`) |
+| `name` | `text` not null | **FTW Defect Classification**, exactly as in the source, mixed case, brackets and typos included; never shortened (doc 06) |
+| `description` | `text` null | Since 0009. The catalogue's **Description** (threshold): `<2 dots, <2mm`, `>3mm`, …; null when empty. Shown with the name wherever the name is shown, because many defects share a name |
+| `severity` | `text` null | **Defect Category**: `MINOR`, `MAJOR`, `CRITICAL` (check). Null = no category, allowed only for FTW codes (the three Other Defects 200.18, 360, 1400); a `D###` row must have one |
+| `ctq_code` | `text` null | **CTQ Defect Code** (`52.1`); equals the defect's `area_map.family_id` for the FTW catalogue. Old rows: the old `CTQ DEFECT CODE`, reference only |
+| `ctq_category` | `text` null | **CTQ Defect Classification** ("Outer carton"); old rows: the old `DEFECT CLASSIFICATION`, reference only |
+| `active`, `archived_at`, `archived_by` | | `archived_*` since 0009 (§5.2). An archived row has `active = false` |
+
+The adidas catalogue (`reference/mapping/defect-ctq.md`, ADR-026) has 109 defects. Many share a name and differ by `description` (200.01 / 200.02); they stay separate defects. Category reference: MINOR = AQL 2.5, MAJOR = AQL 1.5, CRITICAL = AQL 0 (shown in the admin app; the app does not sample).
+
+The 98 old rows (`D001` … `D098`, row *r* 2–99 of the old `DEFECT_LIST` is `D(r−1)`; D049 and D071 share a name) are archived by the first CTQ import and stay for the submissions that use them; §3.6 links each to its FTW defect.
+
+### 3.5 Areas, sub-areas, CTQ classifications and the map
+
+| Table | Columns |
+|---|---|
+| `areas` | `id` PK = **Code Area** (`100` … `1400`; old: `A01`…`A12`), `name`, `sort`, `active`, `archived_*` |
+| `sub_areas` | `id` PK = **Code Sub-Area** (`310` … `360`; the implicit sub-area of an area without sub-areas has the area's code; old: `SA03L`), `area_id` FK, `name`, `sort`, `active`, `archived_*` |
+| `families` | The **CTQ classifications** since ADR-026: `id` PK = CTQ Defect Code (`52.1`, check `^[0-9]{2}\.[0-9]{1,2}$`; old QIP families `F01`…`F15`), `name` = CTQ Defect Classification, `active`, `archived_*` |
+| `area_map` | `id` PK (`M-320.04`; old `MAP-035-03`), `area_id`, `sub_area_id`, `family_id`, `defect_id` FKs, `active`, `archived_*`; unique (`sub_area_id`, `family_id`, `defect_id`) |
+
+**The adidas catalogue** (ADR-026): 10 areas (100 PACKING AND LABELING, 200 INSIDE THE SHOE, 300 UPPER, 400 BOTTOM AND STOCKFITTING, 500 ASSEMBLING, 600 CLEATS AND SPIKES, 1100 SLIDES/SANDALS, 1200 KNITTING UPPER, 1300 NO SEW, 1400 OTHER DEFECTS); 15 sub-areas: 310 UPPER MATERIALS, 320 UPPER STITCHING, 330 UPPER TREATMENTS, 340 UPPER APPEARANCE, 350 LACES / VELCROS / SPEED LACE, 360 OTHER DEFECTS under 300, plus one implicit sub-area per other area; 34 CTQ classifications; one map row per defect (109). The tablet shows the area as a button, the sub-areas of UPPER in a modal, never an implicit sub-area (doc 05 §11).
+
+**The old map** (`Footwear_Defect_Mapping_Database_v2.xlsx`: 12 areas A01–A12 bound to the shoe pills, 437 rows, Medial Quarter mirrors Lateral Quarter) is archived by the first CTQ import and stays for old submissions.
+
+**Integrity rules** (constraints and the import / admin validation, §5): every `sub_areas.area_id` exists; every `area_map` row refers to existing rows; a sub-area belongs to exactly one area; an FTW defect has exactly one map row and its code starts with its sub-area code (or its area code when the sub-area is implicit), except that defect `360` and `1400` equal their container's code; `defects.ctq_code` equals its map row's `family_id`; a CTQ code has one name; every active defect has at least one active map row (warning, not an error). The fixed set A01–A12 no longer applies.
+
+### 3.6 `legacy_defect_map` (since 0009, ADR-026)
+
+| Column | Type | Rule |
+|---|---|---|
+| `legacy_defect_id` | `text` PK, FK `defects` | A `D###` defect |
+| `defect_id` | `text` not null, FK `defects` | The FTW defect it is reported as |
+| `updated_at`, `updated_by` | | Last change (admin or import) |
+
+98 rows from `reference/mapping/legacy-defect-map.csv` (owner, 28 Nov 2026; D026 → 1400, D098 and D055 → 340.11). Several old defects may point to one FTW defect; no FTW defect needs an old one. Used only by the reporting views (§8); a submission is never changed by it.
+
+### 3.7 Soiling areas (since 0010, ADR-027)
+
+| Table | Columns |
+|---|---|
+| `soiling_areas` | `id` PK (`S01` …, check `^S[0-9]{2,3}$`), `name` (upper case, unique), `sort`, `active`, `archived_*` |
+| `soiling_area_map` | `id` identity PK, `sub_area_id` FK `sub_areas`, `family_id` FK `families` (the CTQ), `soiling_area_id` FK `soiling_areas`, `sort`, `active`, `archived_*`; unique (`sub_area_id`, `family_id`, `soiling_area_id`) |
+
+A defect offers soiling areas when its sub-area and CTQ have active soiling map rows. First load (owner, 28 Nov 2026): S01 COLLAR LINING, S02 QUARTER LINING, S03 TONGUE LINING, S04 SOCKLINER, S05 TOE CAP, S06 VAMP, S07 EYESTAY, S08 3 STRIPE, S09 TONGUE, S10 COLLAR OUT, S11 HEEL, S12 QUARTER OUT, S13 LACE, S14 SIDE WALL, S15 ARIANCE STITCHING, S16 IP, S17 RUBBER, S18 CAPSOLE; mapped as in ADR-027 decision 2 (sub-area 200 with CTQ 51.4: S01–S04; 340 with 51.4: S05–S13, with 51.5: S05–S09, S11; 350 with 51.4: S13; 400 with 51.4: S14–S18, with 51.5: S14, S16, S17). 500 and 1300 have none.
+
+Migration `0011_update_soiling_areas` renames S10 to COLLAR and S12 to QUARTER, then adds S19 OVERLAY and S20 MUDGUARD to sub-area 340 / CTQ 51.4. Sub-area 400 offers S14, S15, S21 MIDSOLE and S22 OUTSOLE for CTQ 51.4, and S14, S21 and S22 for CTQ 51.5. Its S16–S18 mappings are archived so existing findings and queued submissions retain valid IDs. The catalogue workbook provides the same choices for fresh imports.
+
+**Migration 0009 (ADR-026).** Widens the ID checks of `defects`, `areas`, `sub_areas`, `families` (both forms); adds `defects.description`; makes `defects.severity` nullable with a check that `D###` rows keep one; adds `archived_at` / `archived_by` to `psi_users`, `factories`, `cells`, `pos`, `areas`, `sub_areas`, `families`, `defects`, `area_map`; adds `legacy_defect_map`; adds `admins.role` (default `admin`); adds nullable `defect_description` and drops `NOT NULL` on `severity` in `submission_findings` and `submission_revision_findings` (no row is updated; the immutability triggers stay); rebuilds the reporting views with the catalogue columns (§8). Grants: `m100_app` SELECT, INSERT, UPDATE, DELETE on the master tables and `legacy_defect_map`; nothing new on submission tables.
+
+### 3.8 SHAS (since 0013, ADR-028)
+
+| Table | Columns |
+|---|---|
+| `shas_documents` | `service_identifier` `text` PK (check `^[A-Za-z0-9._-]{1,40}$`), `file_name` `text` not null (as in the list, e.g. `SHAS - 600000 - U.S.A.pdf`), `store_key` `text` null, `size_bytes` `integer` null (1 … 20,971,520), `sha256` `bytea` null (32 bytes), `uploaded_at` `timestamptz` null, `uploaded_by` `text` null; the five upload columns are all null (no PDF yet) or all set, and `store_key` is `shas/<service_identifier>/<sha256 hex>.pdf` (checks). `created_at`, `updated_at` |
+| `po_shas_map` | `po` `text` PK (kept exactly as in the list: leading zeros, prefixes and suffixes such as `4502535275-1`, AC-03.5), `service_identifier` `text` not null FK `shas_documents`, `updated_at`; index on `service_identifier` |
+
+`po_shas_map.po` is deliberately not a foreign key to `pos` (ADR-028 decision 1). A row of `shas_documents` is created by the mapping import (§5.2) and gets its PDF later; the tablet sees a SHAS only when the PO is mapped **and** its document has a PDF. These tables are not master data for the tablet: a change does not raise `master_version` and they are not in `/master-data`; they have no `active` or archive columns (a document is deleted only when no PO uses it). First load: `reference/mapping/Mapping_PO_SHAS.csv` (1 Dec 2026: 5,604 rows, 5,540 POs, of which 5,529 mapped to 141 documents and 11 marked TIDAK ADA DI SHAS). `po` is trimmed and not empty (check). Grants: `m100_app` SELECT, INSERT, UPDATE, DELETE on both; nothing for `m100_report`, which reads the reporting views only (§8, doc 03 §6).
+
+## 4. Submissions
+
+One row of `submissions` is one Submit PO (ADR-003).
+
+### 4.1 `submissions`
+
+| Column | Type | Rule |
+|---|---|---|
+| `id` | `uuid` PK | The **submission UUID** created by the tablet when the PSI taps KIRIM. Idempotency key (BR-06) |
+| `display_no` | `bigint` identity, unique | Human number for the admin app and reports (`M100-000123`) |
+| `payload_sha256` | `bytea` not null | SHA-256 of the JSON part exactly as received (doc 04 §4.3) |
+| `sealed_at` | `timestamptz` not null | When the PSI tapped KIRIM |
+| `received_at` | `timestamptz` not null default now() | When the API wrote it |
+| `inspection_date` | `date` not null | Date of `sealed_at` in WIB (stored, so reports need no time-zone math) |
+| `app_version` | `text` | |
+| `device_id` | `uuid` FK `devices` | The tablet that sent it |
+| `username`, `level` | `text` not null | Snapshot of the PSI (checked against the token) |
+| `factory`, `cell` | `text` not null | Snapshot (`F 3`, `F3-10`) |
+| `po`, `article`, `model`, `destination` | `text` not null | Snapshot copied from `pos` at write time |
+| `order_qty` | `integer` not null | Snapshot |
+| `podd`, `crd` | `date` null | Snapshot |
+| `partial_no` | `smallint` null | 1–99; null when the PO is not partial (ADR-013) |
+| `partial_qty` | `integer` null | 1 … `order_qty`; null when not partial. Check: both null or both set |
+| `counting_rule` | `text` not null | `'ADR-019'` for entered counts (PSI lv.1); `'ADR-008'` for tapped counts (PSI lv.2 since ADR-021 and older payloads); CHECK: one of the two |
+| `qty_rework`, `qty_bgrade_inspections` | `integer` not null | REWORK and B-GRADE inspections started (the tablet's `counts`); in ADR-019 rows informational only, in no formula |
+| `qty_rework_approved` | `integer` null | `counts.reworkApproved`: pairs repaired, re-inspected and passed; 0 for an empty new input, NULL when absent from a payload sealed before ADR-022; CHECK 0 ≤ value ≤ `qty_rework` (BR-11) |
+| `photo_rule` | `text` null | PSI lv.2: `'ALL'` when the payload has `photoRule: 'ALL'`, otherwise `'TOP5'`; PSI lv.1: NULL; existing PSI lv.2 rows also keep NULL (read as Top 5). Set at insert, immutable |
+| `qty_no_defect` | `integer` null | ADR-008 rows: NO DEFECT taps (not null). ADR-019 rows: null (NO DEFECT no longer exists) |
+| `qty_inspection` | `integer` not null | ≥ 1 (check). ADR-019: entered by the PSI (`counts.qtyInspection`). ADR-008: `rework + bgrade_inspections + no_defect` |
+| `qty_a_grade` | `integer` not null | ADR-019: `qty_inspection − qty_defect` (BR-01, findings-based). ADR-008: = `qty_no_defect` |
+| `qty_b_grade` | `integer` not null | Sum of `qty` of B-GRADE findings |
+| `qty_defect` | `integer` not null | Sum of `qty` of all findings |
+| `rft` | `numeric(8,5)` not null | `qty_a_grade / qty_inspection` (a fraction, 0.60000 = 60,0%) |
+| `defect_rate` | `numeric(8,5)` not null | `qty_defect / qty_inspection`; can exceed 1 |
+| `photo_count` | `smallint` not null | Number of `submission_photos` rows |
+
+**Partial text.** The sheet's `P1 1.200 OF 10.002` is a display value, computed when needed (admin app, exports) as `P<partial_no> <partial_qty> OF <order_qty>` with Indonesian number format. It is not stored. The Home info strip shows `P1 · 1.200 dari 10.002`.
+
+**Immutability.** A trigger rejects every `UPDATE` and `DELETE` on `submissions`, `submission_findings` and `submission_photos`; role `m100_app` also has no DELETE grant. There is no void. An admin correction adds a revision (§4.4, ADR-024) and leaves these rows exactly as written.
+
+Constraints (database level, so a bug in the API cannot store inconsistent numbers):
+- `CHECK (qty_rework_approved IS NULL OR (qty_rework_approved >= 0 AND qty_rework_approved <= qty_rework))`; NULL preserves unknown older values, never converted to 0;
+- `CHECK (photo_rule IS NULL OR (level = 'PSI lv.2' AND photo_rule IN ('TOP5', 'ALL')))`; NULL means PSI lv.1 or an existing PSI lv.2 row sealed before ADR-022 (Top 5 rule);
+- every row: `qty_inspection >= 1`; `qty_b_grade <= qty_defect`; the check on `partial_*` above; `counting_rule IN ('ADR-008', 'ADR-019')`;
+- `counting_rule = 'ADR-019'`: `qty_no_defect IS NULL`; `qty_inspection >= qty_defect`; `qty_a_grade = qty_inspection - qty_defect`; `qty_inspection <= COALESCE(partial_qty, order_qty)` (BR-10);
+- `counting_rule = 'ADR-008'`: `qty_no_defect IS NOT NULL`; `qty_inspection = qty_rework + qty_bgrade_inspections + qty_no_defect`; `qty_a_grade = qty_no_defect`.
+
+**ADR-021 (29 Oct 2026).** PSI lv.2 submissions count their pairs with taps again and are stored as `counting_rule = 'ADR-008'` (`level = 'PSI lv.2'`), with the ADR-008 calculation; no migration. The upper limit (pairs ≤ `COALESCE(partial_qty, order_qty)`) is checked by the tablet and the API (doc 04 §4.2 rule 3), not by a database check: older `ADR-008` rows were written without it.
+
+**Migration 0006 (ADR-019).** Adds `counting_rule` with default `'ADR-008'` (so every existing row is marked by the add itself, without an `UPDATE`, which the immutability trigger would refuse), then drops the default so the API must name the rule; drops `NOT NULL` on `qty_no_defect`; replaces `submissions_qty_inspection_sum_check` and `submissions_qty_a_grade_check` by the per-rule checks above; makes the views read `s.counting_rule` instead of the constant `'ADR-008'`. Existing rows are not changed. The API computes all totals itself from the tablet's counts and findings (doc 04 §4.1); the database re-checks `qty_defect` and `qty_b_grade` against the findings in the same transaction (§6.3).
+
+**Migration 0007 (ADR-022).** Adds nullable `qty_rework_approved` and `photo_rule` and the CHECKs above. Existing rows keep both columns NULL: no backfill and no UPDATE (ADR-022 decision 4, amended 30 Oct 2026). The immutability trigger and grants stay unchanged. No existing counts, rates or payload hashes are recalculated. New inserts explicitly store the rule and approval value. Reporting views expose both columns (§8).
+
+### 4.2 `submission_findings`
+
+One row per inspection type + area + sub-area + defect.
+
+| Column | Type | Rule |
+|---|---|---|
+| `id` | `bigint` identity PK | |
+| `submission_id` | `uuid` FK, not null | `ON DELETE RESTRICT` |
+| `inspection_type` | `text` | `REWORK` or `B-GRADE` |
+| `area_id`, `sub_area_id`, `family_id`, `defect_id` | `text` | FKs to the master tables. For the adidas catalogue `family_id` is the CTQ code and `sub_area_id` may be an implicit sub-area (§3.5, ADR-026) |
+| `defect_name`, `severity` | `text` | Snapshot of `defects` at write time. `severity` is null for a defect without category (since 0009; ADR-026) |
+| `defect_description` | `text` null | Since 0009: snapshot of `defects.description`; null for rows written before 0009 and for defects without one. Added as a nullable column, so no existing row is updated |
+| `soiling_area_id`, `soiling_area_name` | `text` null | Since 0010 (ADR-027): the soiling area the PSI chose, and a snapshot of its name; null when the defect offers none, for older tablets and for rows written before 0010 |
+| `qty` | `integer` | ≥ 1 |
+| `first_recorded_at` | `timestamptz` | When the PSI first tapped it; used for ranking ties |
+
+Unique on (`submission_id`, `inspection_type`, `area_id`, `sub_area_id`, `defect_id`, `soiling_area_id`) `NULLS NOT DISTINCT` since 0010 (before: without `soiling_area_id`). Index on `defect_id` and on (`area_id`). `submission_revision_findings` (§4.4) gets the same changes in 0009 and 0010.
+
+### 4.3 `submission_photos`
+
+| Column | Type | Rule |
+|---|---|---|
+| `id` | `bigint` identity PK | |
+| `submission_id` | `uuid` FK | |
+| `defect_id` | `text` | The defect the photo belongs to |
+| `object_key` | `text` not null | Key in the photo store, §7 |
+| `sha256` | `bytea` | Of the JPEG, matched against the tablet's value |
+| `size_bytes` | `integer` | ≤ 1 MB |
+
+Unique on (`submission_id`, `defect_id`): at most one photo per defect (AC-10.5). **Photo rule** (ADR-022, FR-10, BR-04): a PSI lv.2 submission with `photo_rule = 'ALL'` has exactly one photo for each distinct defect with a finding. With `'TOP5'` or legacy NULL on PSI lv.2, the older Top 5 rule applies (extra photos of defects previously in the Top 5 remain allowed). A PSI lv.1 submission has none and `photo_rule IS NULL`. The API checks the selected rule before writing; at most 98 distinct defects/photos.
+
+### 4.4 Revisions (ADR-024, migration 0008)
+
+A correction by an admin (PRD FR-17) is a **revision**: a complete new version of the correctable fields, findings and photos of one submission. The original (revision 0) stays in §4.1–§4.3. The **effective version** of a submission is its highest `revision_no`, or the original when it has none.
+
+`submission_revisions`, one row per correction:
+
+| Column | Type | Rule |
+|---|---|---|
+| `id` | `uuid` PK | Created by the admin app per save; idempotency key of the correction (doc 04 §8.1) |
+| `submission_id` | `uuid` FK `submissions`, not null | `ON DELETE RESTRICT` |
+| `revision_no` | `integer` not null | 1, 2, …; unique with `submission_id`; the previous highest + 1 (checked in the write, §6.5) |
+| `request_sha256` | `bytea` not null | SHA-256 of the JSON part as received; a repeat with the same `id` and another hash is `409` |
+| `created_at` | `timestamptz` not null default now() | |
+| `admin_id` | `integer` FK `admins`, not null | Who corrected |
+| `admin_username` | `text` not null | Snapshot |
+| `reason` | `text` not null | CHECK `char_length(btrim(reason)) BETWEEN 10 AND 500` |
+| `sealed_at`, `inspection_date` | as `submissions` | Corrected inspection time; `inspection_date` is its WIB date |
+| `username`, `factory`, `cell` | `text` not null | Snapshot; `username` of a `psi_users` row with the original's level |
+| `po`, `article`, `model`, `destination`, `order_qty`, `podd`, `crd` | as `submissions` | Copied from `pos` when `po` changed, else from the previous version (ADR-024 decision 6) |
+| `partial_no`, `partial_qty` | as `submissions` | Same CHECK |
+| `qty_rework`, `qty_bgrade_inspections`, `qty_rework_approved`, `qty_no_defect`, `qty_inspection`, `qty_a_grade`, `qty_b_grade`, `qty_defect`, `rft`, `defect_rate`, `photo_count` | as `submissions` | `qty_rework_approved` not null (a revision always states it, 0 when empty) |
+| `changes` | `jsonb` not null | The changed fields with old and new values, the findings added, removed or changed, the photos replaced or added; shown by the history and the audit log |
+
+Not in a revision, read from `submissions` for every version: `id`, `display_no`, `payload_sha256`, `received_at`, `app_version`, `device_id`, `level`, `counting_rule`, `photo_rule`. The CHECKs of §4.1 apply to a revision too. Those that depend on `counting_rule` need the parent row, which a CHECK cannot read, so a constraint trigger `submission_revisions_rule_check` enforces them.
+
+`submission_revision_findings`: the columns of `submission_findings` with `revision_id` (FK `submission_revisions`) instead of `submission_id`; unique on (`revision_id`, `inspection_type`, `area_id`, `sub_area_id`, `defect_id`). `first_recorded_at` is kept from the finding it replaces; a finding the admin adds gets the revision's `created_at`.
+
+`submission_revision_photos`: the columns of `submission_photos` with `revision_id` instead of `submission_id`; unique on (`revision_id`, `defect_id`). `object_key` is **not** unique, because a kept photo points to the object of an earlier version.
+
+**Immutability.** The three tables have the trigger of §4.1 (no UPDATE, DELETE or TRUNCATE); `m100_app` has SELECT and INSERT only.
+
+**Effective version.** The unique index on (`submission_id`, `revision_no`) also serves "newest revision of a submission". The internal view `v_effective_submissions` (§8) joins each submission with its newest revision.
+
+## 5. Master data: import and administration
+
+### 5.1 One-time import (`scripts/import-master`)
+
+Run by QIP Digital from CSV/XLSX exports of the old sheets and the mapping workbook; no Google access is needed.
+
+| Input | Target | Notes |
+|---|---|---|
+| `USER_LIST` (csv) | `psi_users` | §3.1 rules |
+| `DB_CELL` (csv) | `factories`, `cells` | §3.2 rules |
+| `ALL_PO_MASTER` (csv) | `pos` | All text kept as is; dates parsed from ISO text (or a workbook date); rows with empty `PO` or an `ORDER QTY` that is not a whole number ≥ 1 are reported and skipped; repeated PO numbers as below |
+| `DEFECT_LIST` (csv) | `defects` | Row order gives `D001…`; the file must have exactly 98 rows or the import stops |
+| `Footwear_Defect_Mapping_Database_v2.xlsx` | `areas`, `sub_areas`, `families`, `area_map` | 12 areas, 437 rows; every `DEFECT_ID` must exist in `defects` and its name must equal the workbook's name. The old catalogue: since ADR-026 the catalogue is loaded in the format of §5.1a |
+
+The four old sheets come either as one exported workbook (`.xlsx`) or as four CSV files (`USER_LIST.csv`, or `… - USER_LIST.csv` as Google Sheets names a downloaded tab), never mixed. `FINISH PRODUCTION` / `Balance Prod` are not imported until PRD OQ-06 is decided (`pos.finished` stays null).
+
+**Repeated PO numbers** (decided 21 Oct 2026). The old sheet lists some PO numbers more than once. Rows of one PO that agree in every imported column (`ARTICLE`, `MODEL`, `DESTINATION`, `ORDER QTY`, `PODD`, `CRD`, compared after parsing) are one PO. If any of them differ, **every** row of that PO number is skipped and reported as a conflict: no row is chosen, and quantities are never added up without an approved business rule. Conflicts are found over the whole sheet before anything is written, so no copy of a conflicting PO is ever imported. The admin adds such a PO by hand once the right values are known (§5.2).
+
+**Skipped versus invalid.** Skipped PO rows (empty `PO`, unusable `ORDER QTY`, conflicting PO numbers) are counted and listed in the report, and the rest is imported. Invalid data stops the whole import before anything is written: a missing sheet or column, `DEFECT_LIST` without exactly 98 rows, an unknown `CLASSIFICATION`, a PSI row without a name, a cell listed under two factories, areas other than A01–A12, a mapping row that points to an unknown area, sub-area, family or defect, or a workbook defect name that differs from `DEFECT_LIST`.
+
+The import runs in one transaction, prints a report (non-empty rows, identical duplicates merged, conflicting PO numbers and their rows, other skipped rows with reasons, unique POs, then inserted / updated / unchanged per table), supports `--dry-run` (the same writes, rolled back), and can be repeated: it upserts by natural key and never deletes. It writes one `audit_log` row per real run (counts and PO numbers, no names) and increments `master_version` only when a row was inserted or changed, so a second identical run changes no data. A defect's family is not stored on `defects`; every map row of a defect carries the family given by `Defect_Master`, and `/master-data` takes it from there.
+
+### 5.1a Catalogue import format (since 0009, ADR-026 decision 7)
+
+The adidas catalogue is loaded and maintained with one workbook (`.xlsx`) or CSV, through `import-master --mapping <file> [--archive-missing] [--dry-run]` and the admin import (A5). Template: `reference/mapping/defect-mapping-template.xlsx`; the first load: `reference/mapping/defect-mapping-ctq.xlsx` (both generated by `pnpm catalogue:workbook` from `defect-ctq.md` and `legacy-defect-map.csv`). Codes with a decimal point must be **text cells**: a number cell loses trailing zeros (51.10 would read as 51.1, another CTQ code), so the import refuses such a cell; the generated workbooks format every code column as text.
+
+**Sheet `Defects`** (the CSV form: this sheet alone), one row per FTW defect, header row exactly:
+
+| Column | Example | Rule |
+|---|---|---|
+| `Code Area` | `300` | Required; `^[0-9]{3,4}$` |
+| `Area` | `UPPER` | Required; one name per area code in the file |
+| `Code Sub-Area` | `320` | Empty for an area without sub-areas (the implicit sub-area `= Code Area` is created); otherwise `^[0-9]{3,4}$`, in one area only |
+| `Sub-Area` | `UPPER STITCHING` | Required when `Code Sub-Area` is set, empty otherwise; one name per code |
+| `CTQ Defect Code` | `51.6` | Required; `^[0-9]{2}\.[0-9]{1,2}$` |
+| `CTQ Defect Classification` | `Stitch / Seam appearance` | Required; one name per CTQ code in the file |
+| `FTW Defect Code` | `320.01` | Required, unique in the file; starts with `<Code Sub-Area>.` (or `<Code Area>.` when no sub-area), or equals that code (`360`, `1400`) |
+| `FTW Defect Classification` | `WRONG STITCH LENGTH` | Required; stored exactly as written |
+| `Description` | `not 9-10 stitches/inch` | Optional |
+| `Defect Category` | `MINOR` | `MINOR`, `MAJOR`, `CRITICAL` or empty (no category); case-insensitive, stored upper case |
+
+**Sheet `Soiling Areas`** (optional, ADR-027; CSV: a third file named `*soiling*.csv`): `Code Area`, `Code Sub-Area` (empty for an implicit sub-area), `CTQ Defect Code`, `Soiling Area Code` (`S01`), `Soiling Area` (upper case), `Sort`. One row per soiling area offered for a sub-area and CTQ; one name per soiling area code; the sub-area and CTQ must exist in the file or be stored. `--archive-missing` also archives soiling areas and soiling map rows not in the file.
+
+**Sheet `Legacy Map`** (optional; CSV: a second file named `*legacy*.csv`): `Legacy Defect ID` (an existing `D###`) and `FTW Defect Code` (a defect of the `Defects` sheet or already stored).
+
+**Validation** (any error applies nothing; every error is listed with its row, AC-14.3): missing or extra header, the rules above, a code that is stored with another meaning (an area code already used as a sub-area code of another area, an FTW code under another area), a used row whose ID would change (§5.2).
+
+**Writing** (one transaction): upserts areas, sub-areas, CTQ classifications, defects, map rows and legacy rows by their code; a changed text writes the new text; nothing is deleted. With `--archive-missing` (admin: **Arsipkan yang tidak ada di file**) every active area, sub-area, CTQ classification, defect and map row that is not in the file is archived (§5.2), and the dry run lists them. One `audit_log` row per real run (counts and codes) and one `master_version` bump when anything changed. The first CTQ load runs with `--archive-missing` and so archives the old catalogue of §3.4–§3.5.
+
+### 5.2 Administration (FR-14, doc 05 §20)
+
+After the import, master data is maintained in the admin web app by people with an `admins` account:
+
+| Subject | Operations |
+|---|---|
+| PSI users | add, rename, change level, deactivate / reactivate |
+| Factories and cells | add, rename, deactivate / reactivate |
+| POs | search, add or edit one PO, **import a CSV/XLSX of POs** (upsert by `po`, dry-run report first, never deletes) |
+| Defects and area map | view; deactivate / reactivate a defect or a map row; import the catalogue (§5.1a). **Super Admin** (ADR-026): add and edit areas, sub-areas, CTQ classifications, defects (name, description, category, CTQ) and map rows, edit the legacy map |
+| Submissions | list (DataTable), filter, open, view photos, export CSV (read-only) |
+| SHAS (ADR-028) | Admin and Super Admin: import the mapping (below), upload or replace PDFs, view a PDF, delete a document no PO uses |
+| Admins | add, deactivate, reset password; **Super Admin**: give or remove the `super_admin` role |
+| Every master table (PSI users, factories, cells, POs, areas, sub-areas, CTQ, defects, map rows, legacy map) | **Super Admin**: edit every field; **delete** (layered, below); show archived rows; **restore** |
+
+Every change writes an `audit_log` row (`at`, `actor`, `action`, `entity`, `entity_id`, `details` JSON with old and new values) and increments `master_version` when it affects what tablets download.
+
+**SHAS import** (ADR-028 decision 2). A CSV (UTF-8, BOM allowed, `,` separator, RFC 4180 quoting: file names may hold commas) or an XLSX (first sheet), ≤ 20 MB, with the header row `PO`, `Service Identifier`, `File SHAS` (trimmed, case ignored). Each field is trimmed; the PO is kept as text. `File SHAS` = `TIDAK ADA DI SHAS` (ignoring case) says the customer has no SHAS: the row is valid and its PO is **not** mapped, counted as `noShas` (decided 1 Dec 2026; the tablet then shows "SHAS belum tersedia untuk PO ini."). A file without data rows is refused, also as a dry run (decided 1 Dec 2026). Errors per row: an empty field; a Service Identifier outside the pattern of §3.8 or not a safe store key segment (doc 02 §7); a file name neither ending in `.pdf` nor the marker; a PO given twice with different Service Identifiers; a Service Identifier given twice with different file names (the marker counting as a file name); every row involved is an error. A row equal to an earlier one is skipped. The dry run returns the counts `read`, `skipped`, `noShas`, `added` (POs new to the mapping), `changed` (another Service Identifier), `removed` (mapped POs missing from the file), `unchanged`, `documentsAdded`, `documentsRenamed` (a stored Service Identifier with another file name) and the errors; with any error nothing is applied (AC-14.9). The real run, in one transaction: upsert `shas_documents` (new rows without PDF, a changed `file_name` updated, the PDF kept), upsert `po_shas_map`, delete the `po_shas_map` rows of POs not in the file, one `audit_log` row `shas.import` with the counts and the file name. Documents no PO uses stay. A real run that changes nothing writes no audit row (doc 04 §8).
+
+**SHAS PDF upload** (ADR-028 decision 3). Each file is matched to a `shas_documents` row by `file_name` (case-insensitive, after Unicode NFC), else by the pattern  (case-insensitive; the Service Identifier itself as stored), unless the request names the Service Identifier (one file only). A file must start with `%PDF-` and be 1 byte … 20 MB. Per file: put the object (§7), then in one transaction update the row (`store_key`, `size_bytes`, `sha256`, `uploaded_at`, `uploaded_by`) and write `shas.upload` (Service Identifier, file name, old and new SHA-256, size); then delete the old object. Same SHA-256 as stored: nothing is written (`unchanged`). A crash between the put and the transaction, or a failed delete of the old object, leaves an object no row points to under `shas/`; the sweep does not look there and `PhotoStore` cannot list one folder, so such a leftover stays (a few MB, rare) and is logged. **Delete** of a document: refused (`409 IN_USE`) while a `po_shas_map` row uses it; otherwise the row is deleted with `shas.delete` in one transaction, then its objects.
 
 **Roles** (since 0009, ADR-026 decision 6). `admins.role` is `admin` (the rights above without the Super Admin parts) or `super_admin`. At least one active `super_admin` must remain; nobody removes their own role. Beyond the role: `403 FORBIDDEN` (doc 04 §6).
 
