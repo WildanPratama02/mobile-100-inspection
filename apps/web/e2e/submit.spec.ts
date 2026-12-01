@@ -44,9 +44,17 @@ async function homeWithPo(page: Page, name: string) {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
-/** On the Defect screen: starts REWORK and records one defect; the inspection stays active. */
+/**
+ * On the Defect screen: starts REWORK and records one defect. PSI lv.1: the inspection stays active. PSI lv.2: the
+ * defect tap ends it (ADR-029).
+ */
 async function reworkWithDefect(page: Page) {
   await page.getByRole('button', { name: 'REWORK', exact: true }).click();
+  await recordDefect(page);
+}
+
+/** Quarter › Medial Quarter › FAMILY › DEFECT in the active inspection. */
+async function recordDefect(page: Page) {
   await page
     .getByRole('group', { name: 'Pilih area sepatu' })
     .getByRole('button', { name: 'QUARTER' })
@@ -54,9 +62,10 @@ async function reworkWithDefect(page: Page) {
   const pane = page.getByRole('region', { name: 'Pilihan' });
   await pane.getByRole('button', { name: /^Medial Quarter/ }).click();
   await pane.getByRole('button', { name: new RegExp(`^${FAMILY}`) }).click();
-  const defect = pane.getByRole('button', { name: new RegExp(`^${DEFECT}`) });
-  await defect.click();
-  await expect(defect).toContainText('1');
+  await pane.getByRole('button', { name: new RegExp(`^${DEFECT}`) }).click();
+  await expect(page.getByRole('status')).toHaveText(
+    /^(\+1 Defect|Inspeksi selesai\. 1 defect tercatat)$/,
+  );
 }
 
 async function goHome(page: Page) {
@@ -71,7 +80,8 @@ async function homeWithEndedInspection(page: Page, name: string) {
   await homeWithPo(page, name);
   await page.getByRole('button', { name: 'INSPECTION', exact: true }).click();
   await reworkWithDefect(page);
-  await page.getByRole('button', { name: 'END INSPECTION' }).click();
+  // PSI lv.2: the defect tap ended the pair (ADR-029); PSI lv.1 ends it here.
+  if (name !== 'DEWI CONTOH') await page.getByRole('button', { name: 'END INSPECTION' }).click();
   await goHome(page);
   // PSI lv.2 counted the ended pair (ADR-021); PSI lv.1 enters it (ADR-019).
   if (name !== 'DEWI CONTOH') await setQtyInspection(page, 1);
@@ -185,14 +195,15 @@ test('PSI lv.2: checks in order, confirmation, KIRIM into the outbox, kept after
   await expect(empty).toContainText('Tekan NO DEFECT untuk pasang tanpa defect');
   await empty.getByRole('button', { name: 'Ke INSPECTION' }).click();
 
-  // An inspection is active: checked before the missing photo; Ke INSPECTION opens S6.
-  await reworkWithDefect(page);
+  // An inspection is active (REWORK started, no defect yet): checked first; Ke INSPECTION opens S6.
+  await page.getByRole('button', { name: 'REWORK', exact: true }).click();
   await goHome(page);
   await submitPo(page);
   const active = page.getByRole('alertdialog', { name: 'Inspeksi masih berjalan' });
   await expect(active).toContainText('Selesaikan inspeksi dulu (END INSPECTION).');
   await active.getByRole('button', { name: 'Ke INSPECTION' }).click();
-  await page.getByRole('button', { name: 'END INSPECTION' }).click();
+  // PSI lv.2: the defect tap ends the pair (ADR-029).
+  await recordDefect(page);
   await goHome(page);
 
   // BR-04: the defect has no photo.

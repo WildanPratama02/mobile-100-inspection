@@ -230,8 +230,8 @@ export function DefectScreen({ po, balance }: DefectScreenProps) {
         vibrate();
         const type = before.active?.type ?? 'REWORK';
         if (!after.active) {
-          // ADR-029: PSI lv.2 records one defect per inspection; that tap ended it.
-          go(NO_PATH);
+          // ADR-029: PSI lv.2 records one defect per inspection; that tap ended it. The area path stays, so
+          // after UNDO the PSI picks the right defect at once; the next REWORK / B-GRADE starts at the areas.
           toast('Inspeksi selesai. 1 defect tercatat');
           return;
         }

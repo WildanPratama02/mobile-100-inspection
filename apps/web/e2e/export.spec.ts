@@ -60,8 +60,11 @@ async function homeWithDefect(page: Page, name: string, po = '0903359388') {
   await pane.getByRole('button', { name: new RegExp(`^${FAMILY}`) }).click();
   const defect = pane.getByRole('button', { name: new RegExp(`^${DEFECT}`) });
   await defect.click();
-  await expect(defect).toContainText('1');
-  await page.getByRole('button', { name: 'END INSPECTION' }).click();
+  await expect(page.getByRole('status')).toHaveText(
+    /^(\+1 Defect|Inspeksi selesai\. 1 defect tercatat)$/,
+  );
+  // PSI lv.2: the defect tap ended the pair (ADR-029); PSI lv.1 ends it here.
+  if (name !== 'DEWI CONTOH') await page.getByRole('button', { name: 'END INSPECTION' }).click();
   // Two pairs: PSI lv.2 taps NO DEFECT (ADR-021), PSI lv.1 enters Qty Inspection (ADR-019).
   const tapped = name === 'DEWI CONTOH';
   if (tapped) await page.getByRole('button', { name: 'NO DEFECT', exact: true }).click();

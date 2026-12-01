@@ -176,14 +176,15 @@ test('after the first load, inspection, photos, results, export and SUBMIT PO wo
       ),
     )
     .toBe(true);
-  await page.getByRole('button', { name: 'REWORK', exact: true }).click();
-  await openFamily(page, 'QUARTER', 'Medial Quarter', 'Stitching');
-  await choice(page, DEFECT).click();
-  await choice(page, DEFECT).click();
-  await expect(choice(page, DEFECT)).toContainText('2');
-  await page.getByRole('button', { name: 'END INSPECTION' }).click();
-  // PSI lv.2 counts the other 29 pairs with NO DEFECT (ADR-021).
-  for (let i = 0; i < 29; i++)
+  // PSI lv.2: two REWORK pairs, each ended by its defect tap (ADR-029).
+  for (let pair = 0; pair < 2; pair++) {
+    await page.getByRole('button', { name: 'REWORK', exact: true }).click();
+    await openFamily(page, 'QUARTER', 'Medial Quarter', 'Stitching');
+    await choice(page, DEFECT).click();
+    await expect(page.getByRole('status')).toHaveText('Inspeksi selesai. 1 defect tercatat');
+  }
+  // PSI lv.2 counts the other 28 pairs with NO DEFECT (ADR-021).
+  for (let i = 0; i < 28; i++)
     await page.getByRole('button', { name: 'NO DEFECT', exact: true }).click();
   await bar(page, 'HOME').click();
 
@@ -193,10 +194,10 @@ test('after the first load, inspection, photos, results, export and SUBMIT PO wo
     inspection: '30',
     defect: '2',
     // ADR-021: A-Grade is the NO DEFECT taps.
-    aGrade: '29',
+    aGrade: '28',
     bGrade: '0',
     defectRate: '6,7%',
-    passRate: '96,7%',
+    passRate: '93,3%',
   });
   await expectAllDefect(page, [[DEFECT, 'MAJOR', 2]]);
 

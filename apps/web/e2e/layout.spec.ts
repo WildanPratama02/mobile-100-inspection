@@ -101,7 +101,8 @@ for (const { layout, width, height } of LAYOUTS) {
     await page.getByRole('button', { name: 'REWORK', exact: true }).click();
     await openFamily(page, 'QUARTER', 'Medial Quarter', 'Stitching');
     await choice(page, DEFECT).click();
-    await expect(choice(page, DEFECT)).toContainText('1');
+    // PSI lv.2: the defect tap ends the pair (ADR-029).
+    await expect(page.getByRole('status')).toHaveText('Inspeksi selesai. 1 defect tercatat');
 
     const shoe = await box(page.getByRole('region', { name: 'Area inspeksi' }));
     const side = await box(page.getByRole('region', { name: 'Input defect' }));
@@ -133,7 +134,6 @@ for (const { layout, width, height } of LAYOUTS) {
     expect(gridBox.left).toBeGreaterThanOrEqual(shoe.left);
     expect(gridBox.right).toBeLessThanOrEqual(shoe.right + 1);
     await common(page, `defect-${layout}`);
-    await page.getByRole('button', { name: 'END INSPECTION' }).click();
     await bar(page, 'HOME').click();
 
     const reworkQty = page.getByRole('button', { name: 'Ubah INSPECTION REWORK QTY' });
@@ -166,11 +166,17 @@ for (const { layout, width, height } of LAYOUTS) {
     await findingQty.getByRole('button', { name: '2', exact: true }).click();
     await findingQty.getByRole('button', { name: 'SIMPAN' }).click();
     await expect(page.getByRole('button', { name: 'Ubah Qty B-Grade' })).toContainText('2');
-    await manage.click();
-    await editor.getByRole('button', { name: 'HAPUS DEFECT' }).click();
+    // PSI lv.2 (ADR-029): the second finding is a pair of its own, so HAPUS DEFECT removes one pair at a time.
     const confirmation = page.getByRole('alertdialog', { name: 'Hapus temuan defect?' });
-    await expect(confirmation).toContainText('B-GRADE');
-    await confirmation.getByRole('button', { name: 'HAPUS', exact: true }).click();
+    for (const left of ['1', null]) {
+      await manage.click();
+      await editor.getByRole('button', { name: 'HAPUS DEFECT' }).click();
+      await expect(confirmation).toContainText('B-GRADE');
+      await confirmation.getByRole('button', { name: 'HAPUS', exact: true }).click();
+      if (left) {
+        await expect(page.getByRole('button', { name: 'Ubah Qty B-Grade' })).toContainText(left);
+      }
+    }
     await expect(page.getByText('Belum ada defect', { exact: true })).toBeVisible();
   });
 }

@@ -188,13 +188,27 @@ async function tapDefect(page: Page, name: string, qty = 1) {
   await expect(choice(page, name)).toContainText(String(qty));
 }
 
-/** INSPECTION, one inspection of `type` with the defects of `taps` in Quarter › Stitching, END, back on Home. */
+/**
+ * INSPECTION, the defects of `taps` in Quarter › Stitching as `type`, back on Home. PSI lv.1: one inspection with
+ * all of them, then END. PSI lv.2 (ADR-029): one pair per defect, each ended by its defect tap.
+ */
 async function inspect(
   page: Page,
   type: 'REWORK' | 'B-GRADE',
   taps: Array<[subArea: 'Medial Quarter' | 'Lateral Quarter', defect: string]>,
 ) {
   await page.getByRole('button', { name: 'INSPECTION', exact: true }).click();
+  await expect(page.getByText('Mulai inspeksi')).toBeVisible();
+  if (await page.getByRole('button', { name: 'NO DEFECT', exact: true }).isVisible()) {
+    for (const [subArea, defect] of taps) {
+      await page.getByRole('button', { name: type, exact: true }).click();
+      await openFamily(page, 'QUARTER', subArea, 'Stitching');
+      await choice(page, defect).click();
+      await expect(page.getByRole('status')).toHaveText('Inspeksi selesai. 1 defect tercatat');
+    }
+    await bar(page, 'HOME').click();
+    return;
+  }
   await page.getByRole('button', { name: type, exact: true }).click();
   let at: string | undefined;
   for (const [subArea, defect] of taps) {
@@ -271,7 +285,7 @@ test('PSI lv.2 with five defect photos: submission, findings and photo files (AC
     ['Medial Quarter', D035],
     ['Lateral Quarter', D039],
   ]);
-  // PSI lv.2 counts pairs with taps (ADR-021): 7 NO DEFECT + 3 inspections.
+  // PSI lv.2 counts pairs with taps (ADR-021): 7 NO DEFECT + 6 pairs of one defect each (ADR-029).
   await tapNoDefect(page, 7);
   await inspect(page, 'REWORK', [
     ['Medial Quarter', D032],
@@ -307,16 +321,17 @@ test('PSI lv.2 with five defect photos: submission, findings and photo files (AC
     partial_no: null,
     partial_qty: null,
     partial_text: null,
-    // ADR-021: tapped counts, calculated as ADR-008. 10 pairs, 7 NO DEFECT, six findings, two during B-GRADE.
-    qty_rework: 2,
-    qty_bgrade_inspections: 1,
+    // ADR-021: tapped counts, calculated as ADR-008. 13 pairs, 7 NO DEFECT, six findings (one per REWORK /
+    // B-GRADE pair, ADR-029), two during B-GRADE.
+    qty_rework: 4,
+    qty_bgrade_inspections: 2,
     qty_no_defect: 7,
-    qty_inspection: 10,
+    qty_inspection: 13,
     qty_a_grade: 7,
     qty_b_grade: 2,
     qty_defect: 6,
-    rft: '0.70000',
-    defect_rate: '0.60000',
+    rft: '0.53846',
+    defect_rate: '0.46154',
     photo_count: 5,
   });
 
@@ -413,7 +428,7 @@ test('PSI lv.2 with seven defects needs seven photos; REWORK AND APPROVED is ent
   await login(page, 'DEWI CONTOH');
   await addPo(page, PO);
 
-  // Three REWORK inspections with seven distinct defects, and two NO DEFECT pairs: Qty Inspection 5.
+  // Seven REWORK pairs of one distinct defect each (ADR-029), and two NO DEFECT pairs: Qty Inspection 9.
   await inspect(page, 'REWORK', [
     ['Medial Quarter', D032],
     ['Medial Quarter', D033],
@@ -434,20 +449,20 @@ test('PSI lv.2 with seven defects needs seven photos; REWORK AND APPROVED is ent
   await expect(allDefect(page).getByRole('button', { name: 'Foto wajib' })).toHaveCount(7);
   await expect(allDefect(page)).toContainText('7 foto belum ada.');
 
-  // REWORK AND APPROVED (S5c): at most INSPECTION REWORK QTY 3.
+  // REWORK AND APPROVED (S5c): at most INSPECTION REWORK QTY 7.
   const results = page.getByRole('region', { name: 'Hasil' });
   await expect(
     results.locator('.m100-stat', {
       has: page.getByText('INSPECTION REWORK QTY', { exact: true }),
     }),
-  ).toContainText('3');
+  ).toContainText('7');
   await results.getByRole('button', { name: 'Ubah REWORK AND APPROVED' }).click();
   const s5c = page.getByRole('dialog', { name: 'REWORK AND APPROVED' });
   await expect(s5c).toContainText(
-    'Pasang rework yang sudah diperbaiki dan lolos inspeksi ulang (maks. 3)',
+    'Pasang rework yang sudah diperbaiki dan lolos inspeksi ulang (maks. 7)',
   );
-  await s5c.getByRole('button', { name: '4', exact: true }).click();
-  await expect(s5c).toContainText('Maksimum 3 pasang');
+  await s5c.getByRole('button', { name: '8', exact: true }).click();
+  await expect(s5c).toContainText('Maksimum 7 pasang');
   await expect(s5c.getByRole('button', { name: 'SIMPAN' })).toBeDisabled();
   await s5c.getByRole('button', { name: 'HAPUS', exact: true }).click();
   await s5c.getByRole('button', { name: '2', exact: true }).click();
@@ -495,7 +510,7 @@ test('PSI lv.2 with seven defects needs seven photos; REWORK AND APPROVED is ent
   expect(bodies[0]).toContain('"photoRule":"ALL"');
 
   const [row] = await stored(sql, tablet, 1);
-  expect(row).toMatchObject({ qty_rework: 3, qty_inspection: 5, qty_defect: 7, photo_count: 7 });
+  expect(row).toMatchObject({ qty_rework: 7, qty_inspection: 9, qty_defect: 7, photo_count: 7 });
   const { rows } = await sql<{ qty_rework_approved: number; photo_rule: string }>(
     'SELECT qty_rework_approved, photo_rule FROM submissions WHERE id = $1',
     [row!.id],
