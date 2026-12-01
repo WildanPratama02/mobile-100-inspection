@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | 05 — UI/UX Flow and Screen Spec |
-| Version | v0.8 Draft, 28 Nov 2026 (ADR-027: §11.3a S6b soiling area modal, soiling area in the history, ALL DEFECT and exports, A5 tab Area Soiling, U25). v0.7 Draft, 28 Nov 2026 (ADR-026: S6 area buttons with the adidas Trefoil instead of the shoe map, UPPER sub-area modal, direct FTW selection with description and category, CTQ in history and admin; A5 catalogue editor; Super Admin, layered delete, Arsip and restore in A2–A6; U13 retired, U24). v0.6 Draft, 19 Nov 2026 (ADR-024: admin corrections, A1c form and A1b history, "Dikoreksi admin" in S9, exports from a received correction, U18 amended, U23). v0.5 Draft, 30 Oct 2026; amended 10 Nov 2026 (§8.5: exports from the sealed submission, enabled only after SUBMIT PO, photo check at SUBMIT PO, Excel borders; §8.1, §8.4: HAPUS DATA DEFECT; Home button ADD DEFECT renamed INSPECTION; §11.1, §11.4: NO DEFECT history row and repeatable UNDO; ADR-023: §11.1, §11.2, §11.4, new §11.6 S6a NO DEFECT total with the number pad, §12.1, §12.2 photo from the camera or the gallery, §G copy) (ADR-022: PSI Inspection Report, ALL DEFECT and photos per defect, INSPECTION REWORK QTY, REWORK AND APPROVED number pad and BR-11 states, current-inspection list, guarded END INSPECTION, template exports). v0.4 Draft, 29 Oct 2026 (ADR-021: NO DEFECT back on S6 for PSI lv.2, Qty Inspection counted from taps for PSI lv.2 and not tappable on Home, upper limit with a notice, "Belum ada pasang diinspeksi" check, PO list per factory and cell, exports without Foto column and Daftar Defect, toast lets taps through). v0.3 Draft, 27–28 Oct 2026 (ADR-019: QTY INSPECTION entered on Home in the new S5b dialog, NO DEFECT removed from S6, U1 superseded, U20–U22; revised 28 Oct 2026: limits and A-Grade from Qty Defect, `0` / `0,0%` while not valid). v0.2, 20 Oct 2026: U1, U2, U10 confirmed; U13 compact shoe map; U14–U16 outbox and Submit PO; admin screens and U17–U19 added; synchronous submit, ADR-018 |
+| Version | v0.9 Draft, 1 Dec 2026 (ADR-028: LIHAT SHAS in the Home info strip §8.1, §14a S10 SHAS viewer, A8 SHAS §20.7, copy, U26). v0.8 Draft, 28 Nov 2026 (ADR-027: §11.3a S6b soiling area modal, soiling area in the history, ALL DEFECT and exports, A5 tab Area Soiling, U25). v0.7 Draft, 28 Nov 2026 (ADR-026: S6 area buttons with the adidas Trefoil instead of the shoe map, UPPER sub-area modal, direct FTW selection with description and category, CTQ in history and admin; A5 catalogue editor; Super Admin, layered delete, Arsip and restore in A2–A6; U13 retired, U24). v0.6 Draft, 19 Nov 2026 (ADR-024: admin corrections, A1c form and A1b history, "Dikoreksi admin" in S9, exports from a received correction, U18 amended, U23). v0.5 Draft, 30 Oct 2026; amended 10 Nov 2026 (§8.5: exports from the sealed submission, enabled only after SUBMIT PO, photo check at SUBMIT PO, Excel borders; §8.1, §8.4: HAPUS DATA DEFECT; Home button ADD DEFECT renamed INSPECTION; §11.1, §11.4: NO DEFECT history row and repeatable UNDO; ADR-023: §11.1, §11.2, §11.4, new §11.6 S6a NO DEFECT total with the number pad, §12.1, §12.2 photo from the camera or the gallery, §G copy) (ADR-022: PSI Inspection Report, ALL DEFECT and photos per defect, INSPECTION REWORK QTY, REWORK AND APPROVED number pad and BR-11 states, current-inspection list, guarded END INSPECTION, template exports). v0.4 Draft, 29 Oct 2026 (ADR-021: NO DEFECT back on S6 for PSI lv.2, Qty Inspection counted from taps for PSI lv.2 and not tappable on Home, upper limit with a notice, "Belum ada pasang diinspeksi" check, PO list per factory and cell, exports without Foto column and Daftar Defect, toast lets taps through). v0.3 Draft, 27–28 Oct 2026 (ADR-019: QTY INSPECTION entered on Home in the new S5b dialog, NO DEFECT removed from S6, U1 superseded, U20–U22; revised 28 Oct 2026: limits and A-Grade from Qty Defect, `0` / `0,0%` while not valid). v0.2, 20 Oct 2026: U1, U2, U10 confirmed; U13 compact shoe map; U14–U16 outbox and Submit PO; admin screens and U17–U19 added; synchronous submit, ADR-018 |
 | Inputs | PRD v0.10 (FR-01…FR-17, AC, BR, NFR), the clickable prototype (`reference/prototype/app.html`, layout and behavior only), Design System v45 (namespace `M100`), doc 03 §4 (tablet design), doc 04 §5–6, §8 (outbox, error codes, admin API) |
 | Used by | The coding agent in Phase 1 (offline PWA). Doc 06 gives the parts; this document says where each part goes and what it does. |
 
@@ -38,6 +38,8 @@ flowchart TD
   S3 -->|SUBMIT PO| S8[S8 Submit PO dialogs]
   S8 --> S3
   S3 -->|Export| S3
+  S3 -->|LIHAT SHAS| S10[S10 SHAS viewer]
+  S10 --> S3
   S3 -->|Gear| S9[S9 Menu: account, outbox, logout]
   S9 -->|LOGOUT| S2
 ```
@@ -170,7 +172,7 @@ Home and the Inspection screen show **BALANCE CHECKING** for the selected PO. Th
 
 | Region | Components | Content |
 |---|---|---|
-| Info strip | layout container; `Chip`; `Button size="sm"` | Labelled values (label in `caption`, value in `body`/`mono`): PO NUMBER (`mono`), ARTIKEL, MODEL, DESTINATION, FACTORY/CELL (`F3-10`). When PO PARTIAL is set, an extra value "PARTIAL" shows `P1 · 1.200 dari 10.002` followed by `UBAH PARTIAL` (`Button secondary size="sm"`). When it is not set, `UBAH PARTIAL` is replaced by a `Button secondary size="sm"` "PO PARTIAL" that opens S5 empty (U9). With no PO selected every value is "-". |
+| Info strip | layout container; `Chip`; `Button size="sm"` | Labelled values (label in `caption`, value in `body`/`mono`): PO NUMBER (`mono`), ARTIKEL, MODEL, DESTINATION, FACTORY/CELL (`F3-10`). When PO PARTIAL is set, an extra value "PARTIAL" shows `P1 · 1.200 dari 10.002` followed by `UBAH PARTIAL` (`Button secondary size="sm"`). When it is not set, `UBAH PARTIAL` is replaced by a `Button secondary size="sm"` "PO PARTIAL" that opens S5 empty (U9). After it, **LIHAT SHAS** (`Button secondary size="sm"`, ADR-028) opens S10 (§14a); its states are below. With no PO selected every value is "-" and neither button is shown. |
 | Account area | text, `CountBadge`, `Icon gear` | PSI name and level `Chip`; the Offline chip (G11); a `CountBadge` with the number of waiting submissions beside the gear; the gear button (≥ 44 px, accessible label "Pengaturan") opens S9 |
 | PO List | `Pane`, `POListItem`, `Button` | Title "PO LIST". One `POListItem` per PO (number, "model · destinasi", defect count badge, accent line "Inspeksi berjalan · REWORK" when active). The selected row is `accent`. A round + `Button` (accessible label "Tambah PO") is fixed at the bottom of the column and opens S4. The list scrolls above it. |
 | ALL DEFECT | `Pane`, `Top5Row`, `Notice` | Title "ALL DEFECT". See 8.3 |
@@ -182,6 +184,17 @@ Stacked: the info strip wraps to two rows; the PO list becomes a horizontal stri
 The Results box has **INSPECTION REWORK QTY** and **Qty B-Grade** editors for both levels before SUBMIT PO. End the active inspection to edit quantities. Choose an Area, Defect and Area Soiling where applicable, then enter the corrected count for that selection on the `NumberPad`. The dialog previews the new total. Each added unit records a completed pair with the chosen defect, up to the available quantity in the PO or partial. Reducing REWORK removes the latest matching pairs and all their findings. Reducing B-GRADE removes the latest matching findings and removes a pair when its final finding is removed. Any photo still used by another finding stays with the PO.
 
 **REWORK AND APPROVED** opens S5c for both levels. The approval row is disabled while no PO is selected, or while rework is 0 and the entered value is valid (empty or 0); show "Belum ada inspeksi REWORK." then. A not-valid value keeps the row tappable, also at 0 rework, so the PSI can open the number pad and save 0 or empty (§8.2). Empty shows "—" / "Ketuk untuk isi" when enabled and is sent as 0. An entered value stays visible even when not valid, with `tone="bad"` and the warning in §15; never clamp it after UNDO or a REWORK quantity correction.
+
+**LIHAT SHAS** (ADR-028, both levels). The button reads the SHAS stored on the tablet (doc 03 §4.12) and never waits for the network before it answers:
+
+| State of the selected PO | LIHAT SHAS |
+|---|---|
+| PDF downloaded | Enabled; opens S10 at once, online or offline |
+| Not downloaded yet, online, not known to be without SHAS | Enabled; opens S10, which shows "Memuat SHAS…" while it downloads |
+| Known to be without SHAS (no mapping or no PDF yet) | Disabled; hint line under the info strip "SHAS belum tersedia untuk PO ini." |
+| Not downloaded, offline | Disabled; hint line "SHAS belum diunduh. Sambungkan Wi-Fi." |
+
+The hint line is `caption` text in the info strip, shown only while the button is disabled (G8).
 
 ### 8.2 States
 
@@ -529,6 +542,18 @@ LOGOUT: if the user has POs with an open session, a blocking `Dialog` (must answ
 
 **Satisfies.** FR-02, AC-02.1…02.3, AC-11.3, AC-13.4.
 
+## 14a. S10 — SHAS viewer (ADR-028)
+
+`Dialog wide title="SHAS"`, sized by the app to the whole screen (a layout container, tokens only). From top to bottom:
+
+1. **Head**: the PO number (`mono`), the Service Identifier and the file name (wrapping, never cut), and the close button (`Icon close`, accessible label "Tutup").
+2. **Page**: the current page drawn to the width of the viewer; when zoomed it scrolls inside the viewer, never the screen.
+3. **Bar** (`Button secondary size="sm"`, each ≥ 44 px): SEBELUMNYA, "Halaman {n} dari {total}", BERIKUTNYA, PERKECIL, "{zoom}%", PERBESAR. SEBELUMNYA is disabled on page 1, BERIKUTNYA on the last page; zoom steps 100 %, 150 %, 200 %, 300 %, PERKECIL disabled at 100 %, PERBESAR at 300 %. The viewer opens on page 1 at 100 %.
+
+States: **loading** "Memuat SHAS…"; **failed** `Notice danger` "SHAS gagal dimuat. Periksa Wi-Fi, lalu coba lagi." with COBA LAGI (online download failed) or "File SHAS tidak bisa dibuka. Hubungi admin." (the stored PDF cannot be read); **no SHAS** (the API answered `SHAS_NOT_FOUND` during loading) "SHAS belum tersedia untuk PO ini." and the viewer stays open until closed. The close button, the scrim, Escape and the Android back gesture close it. Nothing is recorded in the session (AC-18.5). An admin's newer PDF replaces the shown one only the next time S10 opens.
+
+**Satisfies.** FR-18, AC-18.1…18.6.
+
 ## 15. Copy catalogue
 
 Exact texts beyond those quoted above, so that the coding agent does not invent them.
@@ -581,6 +606,8 @@ Exact texts beyond those quoted above, so that the coding agent does not invent 
 | Device not registered (401 DEVICE_KEY_INVALID) | Tablet belum terdaftar, hubungi admin |
 | Server error | Terjadi kesalahan server. Data tetap tersimpan di tablet. |
 | Outbox, corrected item (ADR-024) | Chip "Dikoreksi admin" / Dikoreksi admin {dd MMM HH:mm} · {reason} |
+| SHAS button and hints (ADR-028) | LIHAT SHAS / SHAS belum tersedia untuk PO ini. / SHAS belum diunduh. Sambungkan Wi-Fi. |
+| SHAS viewer (S10) | SHAS / Memuat SHAS… / Halaman {n} dari {total} / SEBELUMNYA / BERIKUTNYA / PERKECIL / PERBESAR / SHAS gagal dimuat. Periksa Wi-Fi, lalu coba lagi. / COBA LAGI / File SHAS tidak bisa dibuka. Hubungi admin. |
 | Export mark of a correction (ADR-024) | PDF: DIKOREKSI ADMIN · REVISI {n} · {dd MMM yyyy HH:mm} / Excel Part I: Correction · Revisi {n}, {dd MMM yyyy HH:mm} |
 
 Error `detail` texts come from the API as is (doc 04 §6).
@@ -605,6 +632,8 @@ Error `detail` texts come from the API as is (doc 04 §6).
 | FR-14, AC-14.1…14.5 | Admin app §20 |
 | FR-16, AC-16.1…16.3, BR-11 | S3 §8.1/§8.2, S5c §10c, S8 §13.1 |
 | FR-15, AC-15.1…15.4, BR-10 | S3 §8.1/§8.2, S5b §10b, S8 §13.1 |
+| FR-18, AC-18.1…18.6 | S3 §8.1, S10 §14a |
+| FR-14.9, AC-14.9…14.11 | Admin A8 §20.7 |
 | NFR-02 (tap only, 44 px) | G1, G2, S4, S5b and S5c NumberPad |
 | NFR-03, NFR-05 | G3, §11.5 |
 | NFR-09 (language, numbers) | G5, §15 |
@@ -618,7 +647,7 @@ Error `detail` texts come from the API as is (doc 04 §6).
 | `CommandButton` | S6 |
 | `BottomBar` | S6 (BACK, HOME, UNDO), S3 Stacked |
 | `SelectField` | S2, S4 |
-| `Dialog` | pickers, S4, S5, S5b, S7b, S8, S9, blocking messages |
+| `Dialog` | pickers, S4, S5, S5b, S7b, S8, S9, S10 (`wide`, full screen), blocking messages |
 | `CheckboxRow` (new) | S4, S5 |
 | `Stepper` (new) | S4, S5 |
 | `NumberPad` (new) | S4, S5, S5b (S5b needs the new optional prop `min`, U21) |
@@ -657,6 +686,7 @@ Layout containers written in the app (not in the design system): the Home grid, 
 | U23 | **Decided 19 Nov 2026 (ADR-024).** The correction form is one page (A1c) with all parts, not a wizard; the reason is asked in the confirmation dialog, so it is written after the admin has seen every change. | One save per correction, one revision, one reason. |
 | U24 | **Decided 28 Nov 2026 (ADR-026).** The Defect screen shows the areas as buttons (`AreaGrid`, `AreaButton`) under the grey adidas Trefoil, not on a shoe photo; UPPER opens its sub-areas in a modal; the right panel lists FTW defects directly with description, code and category. In Compact the grid has more columns and smaller type, never smaller targets. U13 (compact pill docks) no longer applies to S6. | The adidas areas (Packing, Inside, Upper, Bottom, …) are inspection areas, not places on a photo; the owner chose buttons and the Trefoil. |
 | U25 | **Decided 28 Nov 2026 (ADR-027).** The soiling area is chosen in a modal after the defect tap, not as another level of the right panel: the defect list stays one tap deep for the defects without soiling areas, and the choice cannot be skipped by mistake (BATAL records nothing). | Only 13 of 109 defects need it; a panel level would slow every other tap. |
+| U26 | **Decided 1 Dec 2026 (ADR-028).** LIHAT SHAS sits in the info strip next to PO PARTIAL and opens a full-screen viewer inside the app with word buttons for page and zoom; pinch zoom is not required. The design system has no left-arrow or minus icon, so the buttons carry words. | The SHAS belongs to the PO the strip shows; the PSI must return to Home with one tap, also offline. |
 | U19 | Tablets are registered with server commands (`device:add`), not in the admin app; the audit log still records them. | Owner decision 20 Oct 2026; fewer screens in release 1. |
 | U20 | **Decided 27 Oct 2026 (ADR-019).** QTY INSPECTION is edited by tapping its row in the results box. `StatRow` gets an optional `onClick`: the row then renders as a button (≥ 44 px, `row-min`), shows an edit `Icon` after the value and has the accessible label "Ubah Qty Inspection". The other six rows stay read-only. | The number sits where the PSI reads it; no extra button in the crowded bottom row. The owner chose "Home, editable until SUBMIT PO". |
 | U21 | **Decided 27 Oct 2026 (ADR-019).** `NumberPad` gets an optional `min` (default 1); below it the readout turns `danger` with "Minimal {min} pasang". | The lower limit of Qty Inspection is Qty Defect (BR-10), not always 1. |
@@ -668,7 +698,7 @@ Layout containers written in the app (not in the design system): the Home grid, 
 
 ### 20.1 Layout
 
-A left navigation rail (collapses to a top menu below 900 px) with: Submissions, PSI users, Factories & cells, POs, Defects & area map, Admins, Audit log. The browser title and header identify "PSI Inspection Admin". The header shows the Parkland logo (32 px), the admin's username and LOGOUT. Content is one `Pane` per screen. Irreversible or impactful actions (deactivate, apply import) always go through a `Dialog` that names the target.
+A left navigation rail (collapses to a top menu below 900 px) with: Submissions, PSI users, Factories & cells, POs, Defects & area map, SHAS (ADR-028), Admins, Audit log. The browser title and header identify "PSI Inspection Admin". The header shows the Parkland logo (32 px), the admin's username and LOGOUT. Content is one `Pane` per screen. Irreversible or impactful actions (deactivate, apply import) always go through a `Dialog` that names the target.
 
 ### 20.2 A0 — Login
 
@@ -723,11 +753,25 @@ Table with `Nama`, `Level`, `Aktif`, search box; `TAMBAH` opens a `Dialog` (name
 
 Admins: username, **role** (`Admin` / `Super Admin` chip), last login, active; add (username + initial password ≥ 10 characters + role, role only for a Super Admin), reset password, deactivate; an admin cannot deactivate themselves or the last active admin. A Super Admin can change another admin's role; the last active Super Admin cannot lose the role ("Harus ada minimal satu Super Admin aktif."). An action beyond the role shows `Notice danger` "Hanya Super Admin yang dapat melakukan ini." (`FORBIDDEN`); buttons a role cannot use are not shown. Audit log: read-only table (time, admin, action, target, summary) with filters for date and admin; no edit, no export in release 1.
 
+### 20.7 A8 — SHAS (ADR-028)
+
+For Admin and Super Admin. One `Pane`, top to bottom:
+
+| Part | Content |
+|---|---|
+| Summary | "{n} PO · {m} Service Identifier · {k} PDF tersedia · {m−k} PDF belum ada" |
+| Import mapping | `IMPOR MAPPING` runs the 3-step import flow of §20.5 with a CSV/XLSX (`PO`, `Service Identifier`, `File SHAS`). The report shows dibaca, dilewati (baris ganda), PO baru, PO berubah, **PO dihapus dari mapping**, tidak berubah, Service Identifier baru, nama file berubah, and the errors by row. The `Terapkan` dialog says "Mapping SHAS akan diganti seluruhnya dengan isi file ini. {n} PO dihapus dari mapping." |
+| Upload PDF | `UPLOAD PDF` (file picker, several PDFs). The app lists the chosen files with the Service Identifier each matches (by file name, doc 02 §5.2) or "Tidak cocok", then `KIRIM` sends them 10 at a time and shows the result per file: Terunggah, Sama (tidak berubah), or the error (bukan PDF, lebih dari 20 MB, tidak cocok) |
+| Documents | Search (Service Identifier or file name), filter "Hanya yang belum ada PDF"; table: Service Identifier (`mono`), Nama file, Jumlah PO, PDF ("Ada", size and upload time, or a grey `Chip` "Belum ada"), actions `LIHAT` (opens the PDF in a new browser tab), `GANTI PDF` / `UPLOAD PDF` (one file for this Service Identifier, whatever its name), `HAPUS` (only when Jumlah PO is 0: `Dialog` "Hapus SHAS {Service Identifier}? File PDF ikut dihapus." with `HAPUS` `danger` and `BATAL`) |
+| Cari PO | Text box (≥ 3 characters): mapped POs with their Service Identifier, file name and PDF state |
+
+Toasts: "Mapping SHAS diterapkan." / "{n} PDF terunggah." / "Dihapus.". Errors follow §20.8. Tablets receive a new mapping or PDF at their next check (≤ 30 minutes while open); the screen says so under the summary: "Tablet menerima perubahan SHAS dalam 30 menit."
+
 ### 20.8 Copy and states
 
 All screens follow the copy rules of the design system README. Standard states: loading (text "Memuat…"), empty (one sentence and the action), error (`Notice` danger with the API `detail`), saved (`Toast`). A `409 CONFLICT` or `422 IMPORT_INVALID` shows the server's list of problems. Unsaved forms warn before navigation.
 
-**Satisfies.** FR-14, AC-14.1…14.5, NFR-08, NFR-10.
+**Satisfies.** FR-14, AC-14.1…14.11, NFR-08, NFR-10.
 
 ## 19. Checks for the coding agent
 
@@ -739,4 +783,4 @@ Before calling a screen done (Phase 1 acceptance, doc 08), open it at 1280 × 80
 - Tab/focus order is the reading order; every icon-only button has an accessible label.
 - Light and dark themes both pass the contrast rules of doc 06.
 - With `prefers-reduced-motion`, no animation runs.
-- With Wi-Fi off the whole of S3, S6, S7 and S8 still works; S2 shows its offline notice; S4's search shows its offline notice.
+- With Wi-Fi off the whole of S3, S6, S7, S8 and S10 (for a downloaded SHAS) still works; S2 shows its offline notice; S4's search shows its offline notice.

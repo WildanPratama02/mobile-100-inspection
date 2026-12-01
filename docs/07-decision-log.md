@@ -31,6 +31,7 @@ Each entry records one decision: the situation, what was decided, and what it co
 | 025 | Production server is Linux (CentOS Stream 10, Nginx, systemd); Windows server and Caddy superseded (amends 015, 016) | Accepted | 26 Nov 2026 |
 | 027 | Soiling area of contamination and over-cement findings: master data per sub-area and CTQ, a required choice in a modal on the tablet, one finding per defect and soiling area, photo per defect (amends 026, FR-07) | Accepted | 28 Nov 2026 |
 | 026 | adidas CTQ / FTW defect catalogue (10 areas, FTW codes, CTQ classifications, categories), legacy map D### → FTW, area buttons instead of the shoe map, layered delete of master data, Super Admin role (amends 009, FR-07, FR-14) | Accepted | 28 Nov 2026 |
+| 028 | SHAS per PO: mapping PO → Service Identifier → PDF kept by admins, PDFs in the photo store, the tablet caches the PDFs of its listed POs and shows them in an in-app viewer from the Home info strip (adds FR-18) | Accepted | 1 Dec 2026 |
 
 ---
 
@@ -604,3 +605,31 @@ Submissions sealed before this ADR show "–" for Rework and Approved and the fi
 - Migration 0010: `soiling_areas`, `soiling_area_map`, finding columns and the wider unique key; the views gain the soiling columns.
 - `/master-data` carries `soilingAreas` and `soilingMap`; the master version changes when they do.
 - The tablet changes on the Defect screen (modal), the history, ALL DEFECT and the exports; the payload format gains one optional field, so older tablets keep working.
+
+## ADR-028 — SHAS per PO, viewable on the tablet
+
+**Status:** accepted, 1 Dec 2026 (product owner: upload through the admin app, PDFs cached when a PO is added, both PSI levels; PDF limit 20 MB, upload by Admin and Super Admin, a mapping import replaces the whole mapping). Adds FR-18 and AC-14.9–14.11; amends doc 02 §5.2, §7, §11, doc 03 §4.2, §4.7, §5.1, doc 04 §3, §6, §7, §8, doc 05 §8.1 and §20. Work: doc 08 Phase 12.
+
+**Context.** Each PO belongs to a customer (its **Service Identifier**), and each customer has a **SHAS** document, a PDF. The PSI needs to read it at the line while inspecting the PO, also when the Wi-Fi drops. QIP keeps a list that links every PO to the customer's **Service Identifier** and that to the PDF's file name (`reference/mapping/Mapping_PO_SHAS.csv`, 1 Dec 2026: 5,604 rows, 5,540 distinct POs, 143 Service Identifiers, one file per Service Identifier; 64 rows repeat an earlier row exactly; 118 POs carry a suffix such as `4502535275-1`; Service Identifiers are numbers such as `600000` or codes such as `IT33`). The PDFs themselves are not in the repository.
+
+**Decision.**
+
+1. **Two tables, outside the inspection master data.** `shas_documents` (one row per Service Identifier: the file name from the list and, once uploaded, the PDF's store key, size and SHA-256) and `po_shas_map` (one row per PO: its Service Identifier). `po_shas_map.po` is **not** a foreign key to `pos`: the list may name POs the PO master does not hold yet, and a PO may be in the master without a SHAS. SHAS changes do **not** raise `master_version` and are not part of `/master-data`; the tablet asks per PO (decision 5).
+
+2. **The mapping is imported in the admin app** (CSV or XLSX, columns `PO`, `Service Identifier`, `File SHAS`) with the dry run of the other imports (AC-14.3). PO numbers are kept as text exactly as written (AC-03.5). Rows that repeat an earlier row exactly are merged; one PO with two Service Identifiers, or one Service Identifier with two file names, is an error. **The real run replaces the whole mapping:** POs not in the file lose their SHAS. Documents no longer used by any PO are kept with their PDF and listed with 0 POs, so a later list can use them again; an admin can delete an unused one.
+
+3. **PDFs are uploaded in the admin app** by Admin and Super Admin, up to 10 files per request. A file is matched to its Service Identifier by its file name (the `File SHAS` of the list, ignoring case), else by the pattern `SHAS - <Service Identifier> - ….pdf`; a single file can also be uploaded for a chosen Service Identifier. A file must start with `%PDF-` and be at most **20 MB**. The PDF goes to the photo store (the same `PhotoStore`, release 1 a folder) under `shas/<Service Identifier>/<sha256>.pdf`: a new version gets a new key, the row then points to it and the old object is deleted. Uploading the same bytes again changes nothing. A mapping import must come first: a file whose Service Identifier is not in `shas_documents` is refused.
+
+4. **Who.** Admin and Super Admin import, upload, replace and delete. Every change writes an `audit_log` row (`shas.import`, `shas.upload`, `shas.delete`).
+
+5. **On the tablet** (both PSI levels). When a PO is added to the PO list while online, and on every master-data check (at launch, every 30 minutes, when the connection returns), the app asks the API for the SHAS of each PO in the logged-in PSI's list (`GET /pos/{po}/shas`) and downloads a PDF it does not hold with that SHA-256 (`GET /shas/{serviceIdentifier}`) into IndexedDB. A PDF is stored once per Service Identifier, however many POs share it, and is removed when no PO in any PO list on the tablet uses it. This runs in the background, outside the tap queue; a failure is retried at the next check and never shows an error on Home.
+
+6. **Viewing.** The Home info strip gets **LIHAT SHAS** next to PO PARTIAL. It opens S10, a full-screen viewer that renders the PDF in the app with pdf.js (`pdfjs-dist`): Chrome on Android does not show a PDF inside the page, and a download would leave the app. Page and zoom are changed with buttons, no keyboard. The cached copy is shown offline; online, a PO without a cached copy is fetched when the button is tapped. A PO without SHAS shows the button disabled with the reason (G8). Viewing records nothing in the session.
+
+7. **Nothing else changes.** SHAS is reference material: Submit PO, the counting rules, exports, reports and the readiness checks do not depend on it. The sweep (`sweep-photos`) looks only at `submissions/` and `_probe/`, so it never removes a SHAS file; the nightly backup copies the store folder, `shas/` included (keys never change content, as for photos).
+
+**Consequences.**
+- Migration 0013: `shas_documents`, `po_shas_map`, grants to `m100_app`; no submission table changes.
+- New API endpoints for the tablet (two reads) and the admin app (list, PO lookup, import, upload, view, delete); a new error code `SHAS_NOT_FOUND`.
+- The tablet stores PDFs: with 20 MB per file and the few customers of one PO list, typically a few MB to some tens of MB. The new dependency `pdfjs-dist` adds about 1 MB to the precached app (its worker must be precached so the viewer works offline).
+- `reference/mapping/Mapping_PO_SHAS.csv` is committed as the first load; it holds customer company names, no personal names.

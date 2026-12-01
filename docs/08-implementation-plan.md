@@ -4,7 +4,7 @@
 |---|---|
 | Status | **Draft.** Rewritten for PostgreSQL + photo store + admin app (ADR-018). Phases 0–4 are ready to build (docs 01–05, 07 exist). HTTPS (ADR-016) and the server (Windows, QIP Digital) are decided. The photo store is a plain folder for release 1 (TQ-6 decided); open before Phase 4: the server pre-checks (TQ-5). v0.6 adds Phase 5: Qty Inspection entered by the PSI (ADR-019). Tasks of Phases 0–3b that mention NO DEFECT or the ADR-008 table describe what was built then; Phase 5 changes it. |
 | Executed by | Claude Code, one task per session, following `CLAUDE.md` |
-| Last updated | 28 Nov 2026 (Phase 10, ADR-026) |
+| Last updated | 1 Dec 2026 (Phase 12, ADR-028) |
 
 ## How to use this plan
 
@@ -511,3 +511,43 @@ As built: the event `DEFECT` carries an optional `soilingAreaId` (tablet only, n
 ### T11.6 Regression and release
 - [x] `pnpm test`, `pnpm e2e`, `pnpm typecheck`, `pnpm lint`; `pnpm release`. Commit `bed555f`: shared 243, admin 60, API 975 (40 conditional skips), web 436, deploy 28 (1 skip); 89 tablet and 40 admin browser scenarios. Release from a clean commit with SHA-256 and package checks (migrations 0001–0010, the workbook with `Soiling Areas`, no secrets, Linux argon2, LF scripts). Production has not received Phase 10 yet, so this one release carries Phase 10 and 11: operator runbook `phase11-release-preparation.md` (it replaces the server part of `phase10-release-preparation.md`).
 - [x] On the server: `upgrade.sh` (migrations 0009 and 0010), then at a shift change `import-master --mapping defect-mapping-ctq.xlsx --archive-missing --dry-run` (18 soiling areas, 28 soiling map rows besides the catalogue counts of T10.7), then for real; the acceptance checks of T10.7 and of the runbook (340.01 at TOE CAP and VAMP, SUBMIT PO, admin detail, exports). Done 30 Nov 2026 with release `2026.11.30-77ba58c`: the import inserted 18 soiling areas and 28 soiling map rows (`master_version` 37 → 38), a second dry run changed nothing, and the test tablet passed the acceptance checks.
+
+## Phase 12 — SHAS per PO on the tablet (ADR-028) · Planned 1 Dec 2026
+
+A change request of 1 Dec 2026 (ADR-028). Spec: ADR-028; PRD v0.13 (FR-18, FR-14.9, AC-14.9–14.11, AC-18.1–18.6), doc 02 v2.7 (§3.8, §5.2, §7), doc 03 v0.9 (§4.2, §4.12, §5.1), doc 04 v2.7 (§3.5, §8.3, A21) and `04-openapi.yaml` 2.7.0, doc 05 v0.9 (§8.1, §14a S10, §20.7 A8, U26) are written in T12.1. One branch, one migration (`0013`), one release. Order: T12.0 → T12.1 → T12.2 → T12.3 → T12.4 / T12.5 → T12.6.
+
+### T12.0 Green branch before the change
+- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` green on the branch; counts recorded here.
+
+### T12.1 Docs (ADR-028)
+- [x] ADR-028 written and accepted; in the index.
+- [x] PRD v0.13, doc 02 v2.7, doc 03 v0.9, doc 04 v2.7 and `04-openapi.yaml` 2.7.0 (the OpenAPI compile test passes), doc 05 v0.9, doc 00, `CLAUDE.md`.
+- [x] `reference/mapping/Mapping_PO_SHAS.csv` committed as the first load (5,604 rows, 5,540 POs, 143 Service Identifiers).
+
+### T12.2 Database and repository
+Migration `0013`: `shas_documents`, `po_shas_map` (doc 02 §3.8) with checks and grants. `ShasRepository` + `PgShasRepository`: replace the mapping in one transaction, upload write, delete, list, PO lookup, tablet lookup.
+- [ ] `0013` applies once; a second run applies nothing; no submission table changes.
+- [ ] Jest (`*.db.spec.ts`): the upload columns are all null or all set; a document a PO uses cannot be deleted; replacing the mapping removes POs missing from the new list and keeps their documents.
+
+### T12.3 API
+`ShasModule`: the import parser (CSV with RFC 4180 quoting and BOM, XLSX first sheet), the dry run and real run (doc 02 §5.2), the PDF upload with matching by file name (≤ 10 files, ≤ 20 MB each, `%PDF-`), the content-addressed keys under `shas/` and removal of the old object, the admin endpoints (doc 04 §8.3), the tablet endpoints (doc 04 §3.5) with `ETag` / `304`, `SHAS_NOT_FOUND`, `audit_log` rows `shas.import`, `shas.upload`, `shas.delete`.
+- [ ] Jest: the dry run of `Mapping_PO_SHAS.csv` reports 5,604 read, 64 skipped, 5,540 POs, 143 documents, no errors; `4502535275-1` and `0903117961` keep their exact text; a file name with commas is read whole.
+- [ ] Jest: a PO with two Service Identifiers, or a Service Identifier with two file names, is an error and the real run writes nothing (AC-14.9).
+- [ ] Jest: `SHAS - 600000 - U.S.A.pdf` is matched; a JPEG renamed `.pdf`, a 21 MB PDF and an unknown name are refused per file while the other files of the request are stored (AC-14.10); the same bytes again is `unchanged`; a new version deletes the old object.
+- [ ] Jest: `GET /pos/{po}/shas` is `404 SHAS_NOT_FOUND` for an unmapped PO and for a document without PDF, `200` otherwise; `GET /shas/{id}` sends the bytes with the `ETag` and answers `304` to it; both need device key and token; an admin session cannot call them and a tablet cannot call `/admin/shas`.
+- [ ] `sweep-photos --dry-run` lists no key under `shas/`.
+
+### T12.4 Tablet
+Dexie version 5 (`shasLinks`, `shasFiles`), the SHAS check (doc 03 §4.12), LIHAT SHAS and its states (doc 05 §8.1), S10 with `pdfjs-dist` (worker in the precache, `isEvalSupported: false`).
+- [ ] Vitest: the check stores one file for two POs of one Service Identifier, replaces it when the SHA-256 changes, removes it when no listed PO uses it, keeps everything after a failed request; the button state per row of the doc 05 §8.1 table.
+- [ ] Playwright (`tablet-landscape`): add a mapped PO, LIHAT SHAS opens S10 with "Halaman 1 dari {n}", BERIKUTNYA and PERBESAR work, the close button returns to Home with the session unchanged; a PO without SHAS shows the button disabled with "SHAS belum tersedia untuk PO ini."
+- [ ] Playwright (`pwa`): after the check, offline, LIHAT SHAS still opens the PDF (AC-18.2); no Content-Security-Policy error in the console.
+- [ ] Every new button measures ≥ 44 × 44 px in the three layouts (doc 05 §19).
+
+### T12.5 Admin app
+A8 SHAS (doc 05 §20.7): summary, IMPOR MAPPING (3-step flow), UPLOAD PDF (several files, 10 per request), the documents table with LIHAT, GANTI PDF, HAPUS, Cari PO.
+- [ ] Playwright: an admin (not Super Admin) imports a small mapping, uploads two PDFs, one replaced; a tablet `GET /pos/{po}/shas` then returns the new SHA-256; HAPUS of a used document is not offered, of an unused one deletes it; each step is in the audit log.
+
+### T12.6 Regression and release
+- [ ] `pnpm test`, `pnpm e2e`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check`; `pnpm release` from a clean commit (migrations 0001–0013).
+- [ ] Operator runbook `phase12-release-preparation.md`: `upgrade.sh` (migration 0013), then in the admin app A8 the import of `Mapping_PO_SHAS.csv` (dry run, then apply) and the upload of the 143 PDFs; acceptance on the test tablet (LIHAT SHAS online, then offline).

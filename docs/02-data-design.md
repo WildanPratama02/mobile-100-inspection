@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Version | 2.6 — 28 Nov 2026 (ADR-027): soiling areas and the soiling map (§3.7), the soiling area of a finding (§4.2), the `Soiling Areas` import sheet (§5.1a), the soiling columns of `v_findings` (§8), migration 0010. 2.5 — 28 Nov 2026 (ADR-026): adidas CTQ / FTW catalogue in the master tables (§3.4–§3.6), legacy map, archive and layered delete, `admins.role` (§5), catalogue import format (§5.1), catalogue columns of the views (§8), migration 0009. 2.4 — 19 Nov 2026 (ADR-024): submission revisions (§4.4), the correction write (§6.5), revision photo keys and tablet read-back (§7), views on the effective version (§8), migration 0008. 2.3 — 30 Oct 2026 (ADR-022): `qty_rework_approved`, `photo_rule`, migration 0007, photo per defect and report fields. v2.2 — 29 Oct 2026: PSI lv.2 rows are `counting_rule = 'ADR-008'` again (ADR-021, §4.1); no schema change. 2.1 — 27–28 Oct 2026: Qty Inspection entered by the PSI, Qty A-Grade = Qty Inspection − Qty Defect (ADR-019 as revised 28 Oct 2026): `counting_rule` column, `qty_no_defect` nullable, checks per rule (§4.1, §6.3, §9). v2.0 rewritten 20 Oct 2026 for ADR-018 (v1.0, the Google Sheets design, is superseded) |
-| Date | 28 Nov 2026 |
+| Version | 2.7 — 1 Dec 2026 (ADR-028): SHAS mapping and documents (§3.8), SHAS import and administration (§5.2), SHAS PDFs in the photo store (§7), capacity (§11), migration 0013. 2.6 — 28 Nov 2026 (ADR-027): soiling areas and the soiling map (§3.7), the soiling area of a finding (§4.2), the `Soiling Areas` import sheet (§5.1a), the soiling columns of `v_findings` (§8), migration 0010. 2.5 — 28 Nov 2026 (ADR-026): adidas CTQ / FTW catalogue in the master tables (§3.4–§3.6), legacy map, archive and layered delete, `admins.role` (§5), catalogue import format (§5.1), catalogue columns of the views (§8), migration 0009. 2.4 — 19 Nov 2026 (ADR-024): submission revisions (§4.4), the correction write (§6.5), revision photo keys and tablet read-back (§7), views on the effective version (§8), migration 0008. 2.3 — 30 Oct 2026 (ADR-022): `qty_rework_approved`, `photo_rule`, migration 0007, photo per defect and report fields. v2.2 — 29 Oct 2026: PSI lv.2 rows are `counting_rule = 'ADR-008'` again (ADR-021, §4.1); no schema change. 2.1 — 27–28 Oct 2026: Qty Inspection entered by the PSI, Qty A-Grade = Qty Inspection − Qty Defect (ADR-019 as revised 28 Oct 2026): `counting_rule` column, `qty_no_defect` nullable, checks per rule (§4.1, §6.3, §9). v2.0 rewritten 20 Oct 2026 for ADR-018 (v1.0, the Google Sheets design, is superseded) |
+| Date | 1 Dec 2026 |
 | Database | PostgreSQL 16, database `m100`, schema `public`, time zone `Asia/Jakarta` for sessions, all timestamps stored as `timestamptz` |
 | Photos | An object store behind the `PhotoStore` interface (S3 API; MinIO or another S3-compatible store, or a plain folder), bucket `m100-photos` |
 | Based on | A full read of the old spreadsheet on 16 Oct 2026 (its findings are kept in §2 where they still matter) and ADR-018 |
-| Related | ADR-003, 006, 008, 009, 013, 018, 019, 021, 022, 023, 024, 026 in [07 Decision Log](07-decision-log.md); FR-01…FR-17 in [01 PRD](01-prd.md); [03 TDD](03-tdd.md) §5 |
+| Related | ADR-003, 006, 008, 009, 013, 018, 019, 021, 022, 023, 024, 026, 027, 028 in [07 Decision Log](07-decision-log.md); FR-01…FR-18 in [01 PRD](01-prd.md); [03 TDD](03-tdd.md) §5 |
 
 This document says what is stored, where, and how a submission is written. PSI Inspection Report no longer reads or writes the "100%INLINE IMPACTIVA" spreadsheet or any Google service (ADR-018). Historical AppSheet data stays in that spreadsheet and is not migrated.
 
@@ -143,6 +143,15 @@ A defect offers soiling areas when its sub-area and CTQ have active soiling map 
 Migration `0011_update_soiling_areas` renames S10 to COLLAR and S12 to QUARTER, then adds S19 OVERLAY and S20 MUDGUARD to sub-area 340 / CTQ 51.4. Sub-area 400 offers S14, S15, S21 MIDSOLE and S22 OUTSOLE for CTQ 51.4, and S14, S21 and S22 for CTQ 51.5. Its S16–S18 mappings are archived so existing findings and queued submissions retain valid IDs. The catalogue workbook provides the same choices for fresh imports.
 
 **Migration 0009 (ADR-026).** Widens the ID checks of `defects`, `areas`, `sub_areas`, `families` (both forms); adds `defects.description`; makes `defects.severity` nullable with a check that `D###` rows keep one; adds `archived_at` / `archived_by` to `psi_users`, `factories`, `cells`, `pos`, `areas`, `sub_areas`, `families`, `defects`, `area_map`; adds `legacy_defect_map`; adds `admins.role` (default `admin`); adds nullable `defect_description` and drops `NOT NULL` on `severity` in `submission_findings` and `submission_revision_findings` (no row is updated; the immutability triggers stay); rebuilds the reporting views with the catalogue columns (§8). Grants: `m100_app` SELECT, INSERT, UPDATE, DELETE on the master tables and `legacy_defect_map`; nothing new on submission tables.
+
+### 3.8 SHAS (since 0013, ADR-028)
+
+| Table | Columns |
+|---|---|
+| `shas_documents` | `service_identifier` `text` PK (check `^[A-Za-z0-9._-]{1,40}$`), `file_name` `text` not null (as in the list, e.g. `SHAS - 600000 - U.S.A.pdf`), `store_key` `text` null, `size_bytes` `integer` null (1 … 20,971,520), `sha256` `bytea` null (32 bytes), `uploaded_at` `timestamptz` null, `uploaded_by` `text` null; the four upload columns are all null (no PDF yet) or all set (check). `created_at`, `updated_at` |
+| `po_shas_map` | `po` `text` PK (kept exactly as in the list: leading zeros, prefixes and suffixes such as `4502535275-1`, AC-03.5), `service_identifier` `text` not null FK `shas_documents`, `updated_at`; index on `service_identifier` |
+
+`po_shas_map.po` is deliberately not a foreign key to `pos` (ADR-028 decision 1). A row of `shas_documents` is created by the mapping import (§5.2) and gets its PDF later; the tablet sees a SHAS only when the PO is mapped **and** its document has a PDF. These tables are not master data for the tablet: a change does not raise `master_version` and they are not in `/master-data`; they have no `active` or archive columns (a document is deleted only when no PO uses it). First load: `reference/mapping/Mapping_PO_SHAS.csv` (1 Dec 2026: 5,604 rows, 5,540 POs, 143 Service Identifiers). Grants: `m100_app` SELECT, INSERT, UPDATE, DELETE on both; `m100_report` SELECT.
 
 ## 4. Submissions
 
@@ -321,10 +330,15 @@ After the import, master data is maintained in the admin web app by people with 
 | POs | search, add or edit one PO, **import a CSV/XLSX of POs** (upsert by `po`, dry-run report first, never deletes) |
 | Defects and area map | view; deactivate / reactivate a defect or a map row; import the catalogue (§5.1a). **Super Admin** (ADR-026): add and edit areas, sub-areas, CTQ classifications, defects (name, description, category, CTQ) and map rows, edit the legacy map |
 | Submissions | list (DataTable), filter, open, view photos, export CSV (read-only) |
+| SHAS (ADR-028) | Admin and Super Admin: import the mapping (below), upload or replace PDFs, view a PDF, delete a document no PO uses |
 | Admins | add, deactivate, reset password; **Super Admin**: give or remove the `super_admin` role |
 | Every master table (PSI users, factories, cells, POs, areas, sub-areas, CTQ, defects, map rows, legacy map) | **Super Admin**: edit every field; **delete** (layered, below); show archived rows; **restore** |
 
 Every change writes an `audit_log` row (`at`, `actor`, `action`, `entity`, `entity_id`, `details` JSON with old and new values) and increments `master_version` when it affects what tablets download.
+
+**SHAS import** (ADR-028 decision 2). A CSV (UTF-8, BOM allowed, `,` separator, RFC 4180 quoting: file names may hold commas) or an XLSX (first sheet), ≤ 20 MB, with the header row `PO`, `Service Identifier`, `File SHAS` (trimmed, case ignored). Each field is trimmed; the PO is kept as text. Errors per row: an empty field; a Service Identifier outside the pattern of §3.8; a file name not ending in `.pdf`; a PO given twice with different Service Identifiers; a Service Identifier given twice with different file names. A row equal to an earlier one is skipped. The dry run returns the counts `read`, `skipped`, `added` (POs new to the mapping), `changed` (another Service Identifier), `removed` (mapped POs missing from the file), `unchanged`, `documentsAdded`, `documentsRenamed` (a stored Service Identifier with another file name) and the errors; with any error nothing is applied (AC-14.9). The real run, in one transaction: upsert `shas_documents` (new rows without PDF, a changed `file_name` updated, the PDF kept), upsert `po_shas_map`, delete the `po_shas_map` rows of POs not in the file, one `audit_log` row `shas.import` with the counts and the file name. Documents no PO uses stay.
+
+**SHAS PDF upload** (ADR-028 decision 3). Each file is matched to a `shas_documents` row by `file_name` (case-insensitive, after Unicode NFC), else by the pattern `^SHAS - (<Service Identifier>) - .*.pdf$` (case-insensitive), unless the request names the Service Identifier (one file only). A file must start with `%PDF-` and be 1 byte … 20 MB. Per file: put the object (§7), then in one transaction update the row (`store_key`, `size_bytes`, `sha256`, `uploaded_at`, `uploaded_by`) and write `shas.upload` (Service Identifier, file name, old and new SHA-256, size); then delete the old object. Same SHA-256 as stored: nothing is written (`unchanged`). A crash between the put and the transaction leaves an object no row points to; the sweep does not look under `shas/`, so such a leftover is removed by the next upload of that Service Identifier, which deletes every key under `shas/<Service Identifier>/` except the current one. **Delete** of a document: refused (`409 IN_USE`) while a `po_shas_map` row uses it; otherwise the row is deleted with `shas.delete` in one transaction, then its objects.
 
 **Roles** (since 0009, ADR-026 decision 6). `admins.role` is `admin` (the rights above without the Super Admin parts) or `super_admin`. At least one active `super_admin` must remain; nobody removes their own role. Beyond the role: `403 FORBIDDEN` (doc 04 §6).
 
@@ -411,6 +425,7 @@ A crash before the commit leaves at most photo objects without rows, which the s
 - **Access.** Admins view a photo through `GET /v1/admin/photos/{id}` (a `submission_photos` row) or `GET /v1/admin/revision-photos/{id}` (a `submission_revision_photos` row); both check the admin session and stream the object. A tablet reads only the photos of the effective version of its own corrected submissions (`GET /v1/submissions/{id}/corrections/{revisionNo}/photos/{defectId}`, doc 04 §3.4, ADR-024). No pre-signed URLs and no public address are used.
 - **Volume.** Up to 98 photos per PSI lv.2 submission (one per defect), plus one JSON part: 99 multipart parts, within the 100-part parser ceiling and 100 MB body limit (doc 04 §7). ADR-022 expects about 11 photos for a typical PO; capacity testing uses 15 photos per PSI lv.2 submission.
 - **Retention.** Kept indefinitely. Delete only through a reviewed script after a written decision.
+- **SHAS PDFs** (ADR-028). The same store holds the SHAS documents under `shas/<Service Identifier>/<sha256 hex>.pdf` (`application/pdf`, ≤ 20 MB, never re-encoded). A new version gets a new key; the old one is deleted after the row points to the new one (§5.2). The admin app reads them through `GET /v1/admin/shas/{serviceIdentifier}/file`, the tablet through `GET /v1/shas/{serviceIdentifier}` (doc 04 §3.5). `sweep-photos` never looks under `shas/`.
 
 ## 8. Reporting
 
@@ -458,6 +473,7 @@ Checks run at start, every 5 minutes, and every 30 seconds while any is failing,
 | Rows | ≈ 290 submissions a month today (design: 3,000), each ≈ 12 findings → < 40k findings a month; the database stays far below 1 GB for years |
 | `pos` | ≈ 34,000 rows (33,996 at import) ≈ 7 MB with its index |
 | Photos | §7 |
+| SHAS | 5,540 mapped POs ≈ 1 MB; 143 PDFs, size not known yet (≤ 20 MB each, so at most ≈ 2.9 GB, expected far less); included in the photo-store backup |
 | Backup | Nightly `pg_dump` (custom format) and a copy of the photo store to another disk or machine, 14 daily and 12 monthly copies; a restore test at pilot start and every quarter (doc 03 §7.6). Recovery point: up to 24 hours; tablets keep unsent sessions and photos for 7 days after confirmation |
 
 ## 12. Decisions taken in this document
@@ -473,3 +489,4 @@ Checks run at start, every 5 minutes, and every 30 seconds while any is failing,
 | Q7 | Master data is imported once from CSV/XLSX exports, then edited in the admin app. | Answer of 20 Oct 2026; no Google access needed |
 | Q8 | Photos are read back only through the admin API. **Amended 19 Nov 2026 (ADR-024):** a tablet also reads the photos of its own corrected submissions, with its device key and the author's token. | No public or pre-signed URLs to protect |
 | Q9 | (ADR-024) A correction is a complete copy, not a diff; the effective version is the newest revision. | Views and the tablet read one version without replaying changes; every earlier version stays readable |
+| Q10 | (ADR-028) The SHAS mapping is its own pair of tables outside the tablet master data, replaced as a whole by each import; its PDFs sit in the photo store under content-addressed keys. | The list is maintained as one file by QIP; a PO may be mapped before it is in the PO master; content-addressed keys never change bytes, so the photo backup mirror and the tablet cache stay correct |
