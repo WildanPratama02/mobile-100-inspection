@@ -15,6 +15,7 @@ import {
 import { PgPoRepository, PO_REPOSITORY } from '../repositories/po.repository';
 import { PgReadinessRepository, READINESS_REPOSITORY } from '../repositories/readiness.repository';
 import { PgSettingsRepository, SETTINGS_REPOSITORY } from '../repositories/settings.repository';
+import { PgShasRepository, SHAS_REPOSITORY } from '../repositories/shas.repository';
 import {
   PgSubmissionAdminRepository,
   SUBMISSION_ADMIN_REPOSITORY,
@@ -41,6 +42,7 @@ const REPOSITORIES = [
   [SUBMISSION_ADMIN_REPOSITORY, PgSubmissionAdminRepository],
   [SUBMISSION_REVISION_REPOSITORY, PgSubmissionRevisionRepository],
   [READINESS_REPOSITORY, PgReadinessRepository],
+  [SHAS_REPOSITORY, PgShasRepository],
 ] as const;
 
 /**

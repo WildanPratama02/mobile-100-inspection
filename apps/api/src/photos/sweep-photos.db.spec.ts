@@ -138,16 +138,16 @@ function describeSweep(name: string, make: () => Promise<PhotoStore>): void {
       expect((await sweepPhotos(deps(store), { now, dryRun: true })).orphans).toEqual([orphan]);
     });
 
-    it('never removes an object outside submissions/ and _probe/', async () => {
+    it('never removes an object outside submissions/ and _probe/, SHAS PDFs included (ADR-028)', async () => {
       const store = await make();
-      await put(store, ['other/kept.jpg', 'kept.jpg']);
+      await put(store, ['other/kept.jpg', 'kept.jpg', `shas/600000/${'ab'.repeat(32)}.pdf`]);
       const now = new Date(Date.now() + 2 * ORPHAN_AGE_MS);
       expect(await sweepPhotos(deps(store), { now, dryRun: true })).toMatchObject({
         scanned: 0,
         orphans: [],
       });
       await sweepPhotos(deps(store), { now });
-      expect(await listAll(store)).toHaveLength(2);
+      expect(await listAll(store)).toHaveLength(3);
     });
   });
 }

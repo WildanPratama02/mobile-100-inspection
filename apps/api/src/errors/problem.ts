@@ -45,6 +45,13 @@ export const PROBLEMS = {
     retryable: false,
     detail: 'PO tidak ditemukan di master PO.',
   },
+  // ADR-028: no mapping for the PO, or its document has no PDF yet (doc 04 §3.5).
+  SHAS_NOT_FOUND: {
+    status: 404,
+    title: 'SHAS not found',
+    retryable: false,
+    detail: 'SHAS belum tersedia untuk PO ini.',
+  },
   SUBMISSION_UUID_REUSED: {
     status: 409,
     title: 'Submission UUID reused',

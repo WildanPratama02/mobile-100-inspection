@@ -1211,8 +1211,9 @@ paths:
       description: |
         Columns PO, Service Identifier, File SHAS (header names ignore case and surrounding spaces); a workbook is read
         from its first sheet. Identical repeated rows are skipped. An empty field, a Service Identifier outside the
-        pattern, a file name not ending in .pdf, a PO with two Service Identifiers or a Service Identifier with two
-        file names is an error. A dry run reports the errors and the counts; applying with any error answers 422 and
+        pattern, a file name neither ending in .pdf nor TIDAK ADA DI SHAS (the customer has no SHAS; the PO is not
+        mapped), a PO with two Service Identifiers or a Service Identifier with two file names is an error. A file
+        without data rows is refused, also as a dry run. A dry run reports the errors and the counts; applying with any error answers 422 and
         writes nothing (AC-14.9). Applied, POs not in the file are removed from the mapping; documents stay.
       security: [{ adminCookie: [] }]
       parameters: [{ in: query, name: dryRun, schema: { type: boolean, default: true } }]
@@ -2298,10 +2299,11 @@ components:
         dryRun: { type: boolean }
         counts:
           type: object
-          required: [read, skipped, added, changed, removed, unchanged, documentsAdded, documentsRenamed]
+          required: [read, skipped, noShas, added, changed, removed, unchanged, documentsAdded, documentsRenamed]
           properties:
             read: { type: integer, minimum: 0 }
             skipped: { type: integer, minimum: 0, description: Rows equal to an earlier row. }
+            noShas: { type: integer, minimum: 0, description: "POs whose File SHAS is TIDAK ADA DI SHAS: valid, not mapped." }
             added: { type: integer, minimum: 0 }
             changed: { type: integer, minimum: 0 }
             removed: { type: integer, minimum: 0, description: Mapped POs missing from the file. }
