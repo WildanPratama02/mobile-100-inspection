@@ -32,7 +32,7 @@ This file lists every planning document for PSI Inspection Report, what each one
 | [`phase5-recovery-runbook.md`](phase5-recovery-runbook.md) | Restore and recovery |
 | [`phase10-release-preparation.md`](phase10-release-preparation.md) | Phase 10 package (ADR-026); its server part is replaced by the Phase 11 runbook |
 | [`phase11-release-preparation.md`](phase11-release-preparation.md) | One release of Phase 10 + 11 (ADR-026, ADR-027): upgrade, catalogue and soiling import, acceptance checks |
-| [`phase12-release-preparation.md`](phase12-release-preparation.md) | Phase 12 (ADR-028): upgrade with migration 0013, SHAS mapping import and PDF upload in A8, tablet checks; names the earlier commits the same package carries |
+| [`phase12-release-preparation.md`](phase12-release-preparation.md) | Phase 12 + 13 (ADR-028, ADR-029): upgrade with migration 0013, SHAS mapping import and PDF upload in A8, tablet checks for SHAS and one defect per inspection; names the earlier commits the same package carries |
 
 ### Reference material (inputs, not specs)
 
