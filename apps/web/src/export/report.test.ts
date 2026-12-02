@@ -625,6 +625,21 @@ it('exports FTW identity, description and CTQ from a sealed catalogue submission
   expect(exportDefectText(row)).toContain('not 9-10 stitches/inch');
 });
 
+it('exports a defect the mapping does not know by its id, without category, and does not throw', () => {
+  const taps = new Taps('ENTERED', catalogue)
+    .qtyInspection(2)
+    .rework()
+    .defect('320.01')
+    .end()
+    .approved(0);
+  // The sealed submission holds 320.01; this device's mapping has lost it (a catalogue it no longer carries).
+  const without = { ...catalogue, defect: () => undefined } as typeof catalogue;
+  const report = exportReport(input(taps, { mapping: without, auth: LV1 }));
+  expect(report.defects).toHaveLength(1);
+  expect(report.defects[0]).toMatchObject({ defectId: '320.01', qty: 1 });
+  expect(exportDefectText(report.defects[0]!)).toContain('320.01');
+});
+
 describe('soiling areas in the exports (ADR-027, doc 05 §11.3a)', () => {
   it('lists one row per defect and soiling area; the defect keeps one photo, numbered by its first row', () => {
     const taps = new Taps('TAPPED', soilingCatalogue)

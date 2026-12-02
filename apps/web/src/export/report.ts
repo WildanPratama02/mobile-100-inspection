@@ -18,6 +18,7 @@ import {
   takesPhotos,
   totals,
   type Classification,
+  type Defect,
   type DefectId,
   type MappingIndex,
   type RecordedDefect,
@@ -270,11 +271,9 @@ function buildReport(
   // The partial in force at SUBMIT PO, not the PO's current one.
   const lot = { ...po, partial: submission.partial };
 
-  const defectOf = (id: DefectId) => {
-    const defect = mapping.defect(id);
-    if (!defect) throw new Error(`Unknown defect ${id}`);
-    return defect;
-  };
+  // A defect this device's mapping does not know is exported by its id, without category (never an error).
+  const defectOf = (id: DefectId): Defect =>
+    mapping.defect(id) ?? { id, name: id, classification: null, description: null, familyId: '' };
 
   const list = findings(state);
   const ranked = rankDefects(list, (id) => defectOf(id).classification);

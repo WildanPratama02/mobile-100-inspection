@@ -1427,7 +1427,18 @@ describe('rework approval and report figures (BR-11, ADR-022 decision 7)', () =>
     expect(all.map((row) => row.defectId)).toEqual([...ids].reverse());
     expect(top5(list, mapping)).toEqual(all.slice(0, 5));
     expect(allDefects([], mapping)).toEqual([]);
-    expect(() => allDefects(list, { defect: () => undefined })).toThrow('Unknown defect');
+  });
+
+  it('ranks a defect the mapping does not know by its id, without a category, and never throws', () => {
+    const t = new Tablet().rework().defect('D001').defect('D001').defect('D005');
+    const list = findings(t.state);
+    const known = (id: string) => (id === 'D001' ? mapping.defect(id) : undefined);
+    const all = allDefects(list, { defect: known });
+    expect(all.map((row) => [row.defectId, row.qty, row.classification])).toEqual([
+      ['D001', 2, mapping.defect('D001')!.classification],
+      ['D005', 1, null],
+    ]);
+    expect(allDefects(list, { defect: () => undefined })).toHaveLength(2);
   });
 });
 

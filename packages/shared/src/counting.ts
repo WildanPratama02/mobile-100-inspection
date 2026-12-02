@@ -979,13 +979,13 @@ export interface DefectLookup {
   defect(id: string): { classification: Classification | null } | undefined;
 }
 
-/** ALL DEFECT (FR-05, ADR-022): the full ranking, keyed by DEFECT_ID. */
+/**
+ * ALL DEFECT (FR-05, ADR-022): the full ranking, keyed by DEFECT_ID. A defect the mapping does not know (a finding
+ * recorded under a catalogue this device no longer holds) ranks without a category and shows by its id; it never
+ * stops the screen from drawing.
+ */
 export function allDefects(list: readonly Finding[], defects: DefectLookup): RankedDefect[] {
-  return rankDefects(list, (id) => {
-    const defect = defects.defect(id);
-    if (!defect) throw new Error(`Unknown defect ${id}`);
-    return defect.classification;
-  });
+  return rankDefects(list, (id) => defects.defect(id)?.classification ?? null);
 }
 
 /** One row of ALL DEFECT and of the exports' defect list: a defect, or a defect at one soiling area (ADR-027). */
