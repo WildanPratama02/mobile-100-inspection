@@ -1,4 +1,4 @@
-import { defaultMapping } from '@m100/shared';
+import { bundledMapping, defaultMapping } from '@m100/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureMasterData } from '../data/fixtures/fixtureSources';
 import { mappingOf } from './mapping';
@@ -9,7 +9,7 @@ afterEach(() => {
 
 describe('mappingOf (AC-13.1, doc 03 §4.1)', () => {
   it('is the bundled mapping until master data is cached', () => {
-    expect(mappingOf(null)).toBe(defaultMapping());
+    expect(mappingOf(null)).toBe(bundledMapping());
   });
 
   it('offers what the document lists', () => {
@@ -36,6 +36,29 @@ describe('mappingOf (AC-13.1, doc 03 §4.1)', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const doc = fixtureMasterData();
     doc.defects = [];
-    expect(mappingOf(doc)).toBe(defaultMapping());
+    expect(mappingOf(doc)).toBe(bundledMapping());
+  });
+});
+
+describe('mappingOf with a catalogue the cached document no longer lists (the blank tablets of 2 Dec 2026)', () => {
+  it('names a finding of an adidas defect the document dropped, such as 340.03', () => {
+    const doc = fixtureMasterData();
+    const mapping = mappingOf(doc);
+    expect(doc.defects.some((d) => d.id === '340.03')).toBe(false);
+    expect(mapping.defect('340.03')).toMatchObject({
+      name: 'UPPER APPEARANCE : OVER CEMENTING OR PRIMING',
+      classification: 'MINOR',
+    });
+    expect(mapping.family('51.5')?.name).toBe('Over Cementing / Priming / Buffing');
+    expect(mapping.area('300')?.name).toBe('UPPER');
+    expect(mapping.subArea('340')?.name).toBe('UPPER APPEARANCE');
+    expect(mapping.soilingArea('S05')?.name).toBe('TOE CAP');
+  });
+
+  it('what it offers still comes from the document, not from the bundle', () => {
+    const doc = fixtureMasterData();
+    const mapping = mappingOf(doc);
+    expect(mapping.defects.map((d) => d.id)).toEqual(doc.defects.map((d) => d.id));
+    expect(mapping.defects.some((d) => d.id === '340.03')).toBe(false);
   });
 });
