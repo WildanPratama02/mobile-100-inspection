@@ -12,6 +12,16 @@
   justify-items: center;
   gap: var(--space-4);
 }
+.start__error {
+  margin: 0;
+  max-width: 100%;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  color: var(--ink-2);
+}
 .start__text {
   margin: 0;
   font-family: var(--font-display);
