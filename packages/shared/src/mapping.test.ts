@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createMappingIndex, defaultMapping, fromMappingJson, type RawMapping } from './mapping';
+import {
+  bundledMapping,
+  createMappingIndex,
+  defaultMapping,
+  fromMappingJson,
+  type RawMapping,
+} from './mapping';
 
 const ids = (items: readonly { id: string }[]) => items.map((i) => i.id);
 const range = (prefix: string, from: number, to: number, width: number) =>
@@ -171,5 +177,69 @@ describe('soiling areas of a sub-area and CTQ (ADR-027)', () => {
     const bundled = defaultMapping();
     expect(bundled.soilingAreasOf('SA01', 'F01')).toEqual([]);
     expect(bundled.soilingArea('S05')).toBeUndefined();
+  });
+});
+
+describe('bundledMapping (reference/mapping/catalogue.json, doc 03 §4.7)', () => {
+  const m = bundledMapping();
+
+  it('offers the adidas catalogue: 10 areas, 34 CTQ, 109 defects, one map row each', () => {
+    expect(ids(m.areas)).toEqual([
+      '100',
+      '200',
+      '300',
+      '400',
+      '500',
+      '600',
+      '1100',
+      '1200',
+      '1300',
+      '1400',
+    ]);
+    expect(m.families).toHaveLength(34);
+    expect(m.defects).toHaveLength(109);
+    expect(m.map).toHaveLength(109);
+    expect(ids(m.subAreasOf('300'))).toEqual(['310', '320', '330', '340', '350', '360']);
+  });
+
+  it('names the defect that blanked the tablets: 340.03 with its description, CTQ 51.5 and category', () => {
+    expect(m.defect('340.03')).toEqual({
+      id: '340.03',
+      name: 'UPPER APPEARANCE : OVER CEMENTING OR PRIMING',
+      description: '<4mm length, <2mm width',
+      classification: 'MINOR',
+      familyId: '51.5',
+    });
+    expect(m.family('51.5')?.name).toBe('Over Cementing / Priming / Buffing');
+    expect(m.defectsOf('340', '51.5').map((d) => d.id)).toContain('340.03');
+  });
+
+  it('keeps a defect without category (Other Defects) and defects that share a name apart', () => {
+    expect(m.defect('1400')?.classification).toBeNull();
+    expect(m.defect('200.01')?.name).toBe(m.defect('200.02')?.name);
+    expect(m.defect('200.01')?.description).not.toBe(m.defect('200.02')?.description);
+  });
+
+  it('offers soiling areas per sub-area and CTQ (ADR-027), and still names the retired ones', () => {
+    expect(m.soilingAreasOf('340', '51.4').map((a) => a.name)).toContain('TOE CAP');
+    expect(m.soilingAreasOf('340', '51.5').map((a) => a.name)).not.toContain('LACE');
+    expect(m.soilingAreasOf('400', '51.4').map((a) => a.id)).not.toContain('S16');
+    expect(m.soilingArea('S16')?.name).toBe('IP');
+    expect(m.soilingArea('S05')?.name).toBe('TOE CAP');
+  });
+
+  it('falls back to the archived D001-D098 catalogue for a lookup, without offering it', () => {
+    const old = defaultMapping();
+    expect(m.defect('D035')).toEqual(old.defect('D035'));
+    expect(m.area('A03')).toEqual(old.area('A03'));
+    expect(m.subArea('SA03M')).toEqual(old.subArea('SA03M'));
+    expect(m.family('F03')).toEqual(old.family('F03'));
+    expect(m.areas.some((a) => a.id === 'A03')).toBe(false);
+    expect(m.defects.some((d) => d.id === 'D035')).toBe(false);
+    expect(m.defect('999.99')).toBeUndefined();
+  });
+
+  it('is built once', () => {
+    expect(bundledMapping()).toBe(m);
   });
 });

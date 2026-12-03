@@ -114,8 +114,8 @@ describe('importCatalogue', () => {
       defects: { inserted: 109 },
       area_map: { inserted: 109 },
       legacy_defect_map: { inserted: 98 },
-      soiling_areas: { inserted: 18 },
-      soiling_area_map: { inserted: 28 },
+      soiling_areas: { inserted: 19 },
+      soiling_area_map: { inserted: 29 },
     });
     expect(result.archived.areas).toHaveLength(12);
     expect(result.archived.families).toHaveLength(17);
@@ -143,7 +143,7 @@ describe('importCatalogue', () => {
     // Both catalogues are active until the switch.
     expect(await count(`SELECT count(*) AS n FROM areas WHERE active`)).toBe(22);
     // ADR-027 decision 2: the first load of the soiling areas comes with the catalogue.
-    expect(await count(`SELECT count(*) AS n FROM soiling_areas WHERE active`)).toBe(18);
+    expect(await count(`SELECT count(*) AS n FROM soiling_areas WHERE active`)).toBe(19);
     expect(
       (
         await testDb.client.query<{ soiling_area_id: string }>(
@@ -207,7 +207,7 @@ describe('importCatalogue', () => {
     );
     expect(withoutSheet.archived.soiling_areas).toEqual([]);
     expect(withoutSheet.archived.soiling_area_map).toEqual([]);
-    expect(await count(`SELECT count(*) AS n FROM soiling_area_map WHERE active`)).toBe(28);
+    expect(await count(`SELECT count(*) AS n FROM soiling_area_map WHERE active`)).toBe(29);
 
     // A file whose sheet no longer lists LACE for 350 / 51.4: that map row is archived, LACE stays (340 uses it).
     const full = await parseWorkbook();

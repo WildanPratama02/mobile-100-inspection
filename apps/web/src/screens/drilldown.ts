@@ -3,7 +3,14 @@
  * have exactly one option selected automatically and skipped by BACK and the breadcrumb (BR-08). Counts are of the
  * active inspection only (FR-07.6, AC-07.3). Everything here is pure.
  */
-import type { AreaId, AreaMapEntry, Finding, MappingIndex, RecordedDefect } from '@m100/shared';
+import {
+  sumDefectQty,
+  type AreaId,
+  type AreaMapEntry,
+  type Finding,
+  type MappingIndex,
+  type RecordedDefect,
+} from '@m100/shared';
 import type { DefectPath } from '../db/schema';
 
 export const NO_PATH: DefectPath = { areaId: null, subAreaId: null, familyId: null };
@@ -106,7 +113,7 @@ export function defectCountOf(mapping: MappingIndex, subAreaId: string): number 
 /** Defects recorded per area in the active inspection, for the shoe-map pills (FR-07.6). */
 export function areaCounts(defects: readonly RecordedDefect[]): Partial<Record<AreaId, number>> {
   const counts: Partial<Record<AreaId, number>> = {};
-  for (const d of defects) counts[d.areaId] = (counts[d.areaId] ?? 0) + 1;
+  for (const d of defects) counts[d.areaId] = (counts[d.areaId] ?? 0) + (d.qty ?? 1);
   return counts;
 }
 
@@ -116,7 +123,7 @@ export function countWhere(
   match: Partial<Pick<RecordedDefect, 'areaId' | 'subAreaId' | 'familyId' | 'defectId'>>,
 ): number {
   const fields = Object.entries(match) as Array<[keyof RecordedDefect, string]>;
-  return defects.filter((d) => fields.every(([k, v]) => d[k] === v)).length;
+  return sumDefectQty(defects.filter((d) => fields.every(([k, v]) => d[k] === v)));
 }
 
 /** The history grain (AC-09.2): inspection type + area + sub-area + defect, as `findings` groups them. */

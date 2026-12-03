@@ -9,6 +9,7 @@ import { jsPDF } from 'jspdf';
 import { autoTable, type RowInput, type UserOptions } from 'jspdf-autotable';
 import { APP_NAME, formatCount, formatRate } from '@m100/shared';
 import {
+  exportCtqText,
   exportDefectText,
   correctionMark,
   EXPORT_TITLE,
@@ -128,10 +129,9 @@ export function toPdf(report: ExportReport, assets: PdfAssets): Blob {
     body: info,
     styles: { fontSize: 9, cellPadding: 1.2, textColor: INK },
     columnStyles: {
-      // Wide enough for the longest label, `DATE INSPECTION`, to stay on one line in either label column
-      // (it is the third pair without a partial row and the fourth with one).
+      // DATE INSPECTION and BALANCE CHECKING can land in either label column.
       0: { fontStyle: 'bold', cellWidth: 36 },
-      2: { fontStyle: 'bold', cellWidth: 34 },
+      2: { fontStyle: 'bold', cellWidth: 36 },
     },
   });
 
@@ -147,12 +147,22 @@ export function toPdf(report: ExportReport, assets: PdfAssets): Blob {
   });
 
   // Every defect in the findings, not just the first five (ADR-022).
+  const defectColumns = [
+    'No',
+    'Defect',
+    'Severity',
+    'Area',
+    'Qty',
+    '% of QTY INSPECTION',
+    'CTQ',
+    'Area Soiling',
+  ];
   table({
     startY: title('DEFECT FINDINGS', tableEnd(doc) + 8),
-    head: [['No', 'Defect', 'Severity', 'Area', 'Qty', '% of QTY INSPECTION']],
+    head: [defectColumns],
     body:
       report.defects.length === 0
-        ? [[{ content: NO_DEFECT_TEXT, colSpan: 6 }]]
+        ? [[{ content: NO_DEFECT_TEXT, colSpan: defectColumns.length }]]
         : report.defects.map((d) => [
             d.no,
             exportDefectText(d),
@@ -160,12 +170,18 @@ export function toPdf(report: ExportReport, assets: PdfAssets): Blob {
             d.areas,
             formatCount(d.qty),
             formatRate(d.rate),
+            exportCtqText(d),
+            d.soilingArea ?? '–',
           ]),
+    styles: { cellPadding: 1.2 },
     columnStyles: {
-      0: { cellWidth: 9, halign: 'center' },
-      2: { cellWidth: 20 },
-      4: { cellWidth: 14, halign: 'right' },
-      5: { cellWidth: 32, halign: 'right' },
+      0: { cellWidth: 8, halign: 'center' },
+      2: { cellWidth: 17 },
+      3: { cellWidth: 21 },
+      4: { cellWidth: 11, halign: 'right' },
+      5: { cellWidth: 22, halign: 'right' },
+      6: { cellWidth: 24 },
+      7: { cellWidth: 19 },
     },
   });
 

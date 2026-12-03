@@ -4,7 +4,7 @@ import { photoSource, setQtyInspection } from './helpers';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import { type Download, type Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { addTablet, expect, test } from './fixtures';
 
 // Quarter › Medial Quarter › Stitching (reference/mapping/mapping.json).
 const FAMILY = 'Stitching';
@@ -34,8 +34,8 @@ async function pick(page: Page, field: 'Nama' | 'Factory' | 'Cell', option: stri
     .click();
 }
 
-/** Logs in, adds PO 0903359388, records REWORK with one defect, END, and enters Qty Inspection 2 on Home. */
-async function homeWithDefect(page: Page, name: string) {
+/** Logs in, adds a PO, records REWORK with one defect, END, and enters Qty Inspection 2 on Home. */
+async function homeWithDefect(page: Page, name: string, po = '0903359388') {
   await page.goto('/');
   await pick(page, 'Nama', name);
   await pick(page, 'Factory', 'F 3');
@@ -44,13 +44,13 @@ async function homeWithDefect(page: Page, name: string) {
   await page.getByRole('button', { name: 'Tambah PO' }).click();
   const dialog = page.getByRole('dialog', { name: 'Tambah PO' });
   await dialog.getByRole('button', { name: /^PO NUMBER/ }).click();
-  await dialog.getByRole('searchbox').fill('0903359388');
-  await dialog.getByRole('option', { name: /^0903359388/ }).click();
+  await dialog.getByRole('searchbox').fill(po);
+  await dialog.getByRole('option', { name: new RegExp(`^${po}`) }).click();
   await dialog.getByRole('button', { name: 'ADD TO PO LIST' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'INSPECTION', exact: true }).click();
-  await page.getByRole('button', { name: 'REWORK' }).click();
+  await page.getByRole('button', { name: 'REWORK', exact: true }).click();
   await page
     .getByRole('group', { name: 'Pilih area sepatu' })
     .getByRole('button', { name: 'QUARTER' })
@@ -60,8 +60,11 @@ async function homeWithDefect(page: Page, name: string) {
   await pane.getByRole('button', { name: new RegExp(`^${FAMILY}`) }).click();
   const defect = pane.getByRole('button', { name: new RegExp(`^${DEFECT}`) });
   await defect.click();
-  await expect(defect).toContainText('1');
-  await page.getByRole('button', { name: 'END INSPECTION' }).click();
+  await expect(page.getByRole('status')).toHaveText(
+    /^(\+1 Defect|Inspeksi selesai\. 1 defect tercatat)$/,
+  );
+  // PSI lv.2: the defect tap ended the pair (ADR-029); PSI lv.1 ends it here.
+  if (name !== 'DEWI CONTOH') await page.getByRole('button', { name: 'END INSPECTION' }).click();
   // Two pairs: PSI lv.2 taps NO DEFECT (ADR-021), PSI lv.1 enters Qty Inspection (ADR-019).
   const tapped = name === 'DEWI CONTOH';
   if (tapped) await page.getByRole('button', { name: 'NO DEFECT', exact: true }).click();
@@ -98,6 +101,51 @@ async function exportVia(page: Page, button: 'EXPORT PDF' | 'EXPORT EXCEL'): Pro
 async function bytes(download: Download): Promise<Buffer> {
   return readFile(await download.path());
 }
+
+test('shows the previous balance from another tablet and subtracts the submitted quantity in PDF and Excel', async ({
+  page,
+  sql,
+}) => {
+  const po = '0000131588';
+  const previousTablet = await addTablet(sql);
+  await sql(
+    `INSERT INTO pos (po, article, model, destination, order_qty, source)
+     VALUES ($1, 'IH0001', 'RUNNER CONTOH 1', 'JAPAN', 10002, 'admin')`,
+    [po],
+  );
+  await sql(
+    `INSERT INTO submissions (id, payload_sha256, device_id, sealed_at, inspection_date, username, level,
+                              factory, cell, po, article, model, destination, order_qty, qty_rework,
+                              qty_bgrade_inspections, qty_no_defect, qty_inspection, qty_a_grade,
+                              qty_b_grade, qty_defect, rft, defect_rate, photo_count, counting_rule)
+     SELECT gen_random_uuid(), sha256(d.id::text::bytea), d.id, '2026-10-16T07:00:00Z', '2026-10-16',
+            'DEWI CONTOH', 'PSI lv.2', 'F 3', 'F3-10', $2, 'IH0001', 'RUNNER CONTOH 1',
+            'JAPAN', 10002, 0, 0, 120, 120, 120, 0, 0, 1, 0, 0, 'ADR-008'
+       FROM devices d WHERE d.label = $1`,
+    [previousTablet.label, po],
+  );
+
+  await homeWithDefect(page, 'ANDI CONTOH', po);
+  const info = page.getByLabel('Info PO');
+  await expect(info.getByText('9.882', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'INSPECTION', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Input defect', exact: true })).toContainText(
+    'BALANCE CHECKING 9.882',
+  );
+  await page
+    .getByRole('navigation', { name: 'Navigasi input defect' })
+    .getByRole('button', { name: 'HOME' })
+    .click();
+  await submitPo(page);
+  await expect(info.getByText('9.880', { exact: true })).toBeVisible();
+
+  const pdf = (await bytes(await exportVia(page, 'EXPORT PDF'))).toString('latin1');
+  const balanceText = pdf.match(/\((BALANCE CHECKING|9\.880)\) Tj/g);
+  expect(balanceText).toEqual(['(BALANCE CHECKING) Tj', '(9.880) Tj']);
+  const workbook = unzipSync(new Uint8Array(await bytes(await exportVia(page, 'EXPORT EXCEL'))));
+  expect(strFromU8(workbook['xl/sharedStrings.xml']!)).toContain('Balance Checking');
+  expect(strFromU8(workbook['xl/worksheets/sheet1.xml']!)).toContain('<v>9880</v>');
+});
 
 test('PSI lv.1 exports Excel and PDF of the sealed submission, which stays as it was (AC-12.1, AC-12.3, AC-12.4)', async ({
   page,

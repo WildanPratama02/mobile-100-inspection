@@ -47,6 +47,8 @@ function home() {
 async function tap(...commands: TapCommand[]) {
   await act(async () => {
     for (const command of commands) {
+      // PSI lv.2 ends the pair with its defect tap (ADR-029): there is no END left to tap.
+      if (command.type === 'END' && !store.getState().sessions[PO.po]?.state.active) continue;
       expect(await store.getState().tap(PO.po, command)).not.toBeNull();
     }
   });

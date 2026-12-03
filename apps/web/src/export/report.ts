@@ -8,6 +8,7 @@ import {
   defectRows,
   emptySession,
   findings,
+  formatCount,
   formatDate,
   formatDateTime,
   formatPartial,
@@ -17,6 +18,7 @@ import {
   takesPhotos,
   totals,
   type Classification,
+  type Defect,
   type DefectId,
   type MappingIndex,
   type RecordedDefect,
@@ -124,27 +126,20 @@ export interface SealedExportInput {
   mapping: MappingIndex;
   /** The photo blobs stored with the submission (`outboxPhotos`). */
   photoBlobs: Pick<OutboxPhotoRow, 'defectId' | 'blob'>[];
+  previousBalance?: number;
 }
 
 /**
  * The session state a sealed submission describes, so the report figures come from the same `totals` as Home
- * (ADR-022 decision 7). Findings are expanded back into taps in their order, which `findings` groups again into
- * exactly the submitted findings; no inspection is active at SUBMIT PO.
+ * (ADR-022 decision 7). Keep the quantities from the submitted findings; no inspection is active at SUBMIT PO.
  */
 function stateOf(submission: SubmissionRequest): SessionState {
   const { counts } = submission;
   const tapped = counts.noDefect !== undefined;
-  const recorded: RecordedDefect[] = submission.findings.flatMap((f) =>
-    Array.from({ length: f.qty }, () => ({
-      inspectionType: f.inspectionType,
-      areaId: f.areaId,
-      subAreaId: f.subAreaId,
-      familyId: f.familyId,
-      defectId: f.defectId,
-      ...(f.soilingAreaId ? { soilingAreaId: f.soilingAreaId } : {}),
-      at: f.firstRecordedAt,
-    })),
-  );
+  const recorded: RecordedDefect[] = submission.findings.map(({ firstRecordedAt, ...finding }) => ({
+    ...finding,
+    at: firstRecordedAt,
+  }));
   return {
     ...emptySession(tapped ? 'TAPPED' : 'ENTERED'),
     counts: { rework: counts.rework, bGrade: counts.bGrade },
@@ -156,11 +151,17 @@ function stateOf(submission: SubmissionRequest): SessionState {
 }
 
 /** The report of a sealed submission (FR-12): only what was sent at SUBMIT PO. */
-export function sealedExport({ po, item, mapping, photoBlobs }: SealedExportInput): ExportReport {
+export function sealedExport({
+  po,
+  item,
+  mapping,
+  photoBlobs,
+  previousBalance,
+}: SealedExportInput): ExportReport {
   const submission = JSON.parse(item.payloadJson) as SubmissionRequest;
   if (submission.po !== po.po)
     throw new Error(`Outbox item is for PO ${submission.po}, not ${po.po}`);
-  return buildReport(submission, po, mapping, photoBlobs, null);
+  return buildReport(submission, po, mapping, photoBlobs, null, previousBalance);
 }
 
 export interface CorrectedExportInput {
@@ -170,6 +171,7 @@ export interface CorrectedExportInput {
   correctionPhotos: Pick<CorrectionPhotoRow, 'defectId' | 'blob' | 'sha256'>[];
   /** The sealed submission's photos; a kept photo is one of them, found by its SHA-256. */
   outboxPhotos: Pick<OutboxPhotoRow, 'defectId' | 'blob' | 'sha256'>[];
+  previousBalance?: number;
 }
 
 /**
@@ -181,6 +183,7 @@ export function correctedExport({
   mapping,
   correctionPhotos,
   outboxPhotos,
+  previousBalance,
 }: CorrectedExportInput): ExportReport {
   const c = correction.submission;
   const submission: SubmissionRequest = {
@@ -213,6 +216,7 @@ export function correctedExport({
       subAreaId: f.subAreaId,
       familyId: f.familyId,
       defectId: f.defectId,
+      ...(f.soilingAreaId ? { soilingAreaId: f.soilingAreaId } : {}),
       qty: f.qty,
       firstRecordedAt: f.firstRecordedAt,
     })),
@@ -236,10 +240,21 @@ export function correctedExport({
     destination: c.destination,
     orderQty: c.orderQty,
   };
-  return buildReport(submission, po, mapping, blobs, {
-    revisionNo: correction.revisionNo,
-    correctedAt: correction.correctedAt,
-  });
+  const soilingAreaNames = new Map<string, string>();
+  for (const f of c.findings) {
+    if (f.soilingAreaId && f.soilingAreaName) {
+      soilingAreaNames.set(f.soilingAreaId, f.soilingAreaName);
+    }
+  }
+  return buildReport(
+    submission,
+    po,
+    mapping,
+    blobs,
+    { revisionNo: correction.revisionNo, correctedAt: correction.correctedAt },
+    previousBalance,
+    soilingAreaNames,
+  );
 }
 
 function buildReport(
@@ -248,17 +263,17 @@ function buildReport(
   mapping: MappingIndex,
   photoBlobs: Pick<OutboxPhotoRow, 'defectId' | 'blob'>[],
   correction: ExportReport['correction'],
+  previousBalance?: number,
+  soilingAreaNames?: ReadonlyMap<string, string>,
 ): ExportReport {
   const state = stateOf(submission);
   const blobOf = new Map(photoBlobs.map((p) => [p.defectId, p.blob]));
   // The partial in force at SUBMIT PO, not the PO's current one.
   const lot = { ...po, partial: submission.partial };
 
-  const defectOf = (id: DefectId) => {
-    const defect = mapping.defect(id);
-    if (!defect) throw new Error(`Unknown defect ${id}`);
-    return defect;
-  };
+  // A defect this device's mapping does not know is exported by its id, without category (never an error).
+  const defectOf = (id: DefectId): Defect =>
+    mapping.defect(id) ?? { id, name: id, classification: null, description: null, familyId: '' };
 
   const list = findings(state);
   const ranked = rankDefects(list, (id) => defectOf(id).classification);
@@ -270,6 +285,7 @@ function buildReport(
     if (row.first) firstNo.set(row.defectId, i + 1);
   });
   const t = totals(state, lot);
+  const balance = (previousBalance ?? po.orderQty) - (t.qtyInspection ?? 0);
   const count = (n: number | null) => n ?? 0;
   /**
    * A defect's share of QTY INSPECTION, only while QTY INSPECTION is valid: Defect Rate is null exactly when it is
@@ -295,6 +311,7 @@ function buildReport(
     ['INSPEKTOR', psiName],
     ['FACTORY/CELL', submission.cell],
     ['DATE INSPECTION', formatDate(date)],
+    ['BALANCE CHECKING', formatCount(balance)],
   );
 
   return {
@@ -348,6 +365,7 @@ function buildReport(
       },
       { label: 'Balance Rework', value: count(t.balanceRework) },
       { label: 'Balance Qty', value: count(t.balanceQty) },
+      { label: 'Balance Checking', value: balance },
     ],
     defects: rows.map((row, i) => ({
       no: i + 1,
@@ -363,7 +381,12 @@ function buildReport(
       classification: row.classification,
       areas: areaLabels(row.areaIds, mapping),
       ...(row.soilingAreaId
-        ? { soilingArea: mapping.soilingArea(row.soilingAreaId)?.name ?? row.soilingAreaId }
+        ? {
+            soilingArea:
+              soilingAreaNames?.get(row.soilingAreaId) ??
+              mapping.soilingArea(row.soilingAreaId)?.name ??
+              row.soilingAreaId,
+          }
         : {}),
       qty: row.qty,
       rate: share(row.qty),
@@ -393,16 +416,12 @@ function buildReport(
   };
 }
 
-/** Catalogue identity and threshold travel together in both export formats. */
+/** The defect name with its catalogue code and threshold where available. */
 export function exportDefectText(defect: ExportDefect): string {
-  // ADR-027: "… CONTAMINATION — TOE CAP" (doc 05 §11.3a).
-  const name = defect.soilingArea ? `${defect.name} — ${defect.soilingArea}` : defect.name;
-  if (!/^\d/.test(defect.defectId)) return name;
-  return [
-    defect.defectId + ' ' + name,
-    defect.description,
-    [defect.ctqCode, defect.ctqName].filter(Boolean).join(' '),
-  ]
-    .filter(Boolean)
-    .join('\n');
+  if (!/^\d/.test(defect.defectId)) return defect.name;
+  return [`${defect.defectId} ${defect.name}`, defect.description].filter(Boolean).join('\n');
+}
+
+export function exportCtqText(defect: ExportDefect): string {
+  return [defect.ctqCode, defect.ctqName].filter(Boolean).join(' ') || '–';
 }

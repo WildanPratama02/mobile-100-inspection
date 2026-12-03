@@ -59,6 +59,8 @@ const defectRow = (page: Page) =>
     .getByRole('button', { name: new RegExp(`^${DEFECT}`) });
 
 const END_HINT = 'Catat minimal 1 defect sebelum END INSPECTION.';
+/** PSI lv.2 (ADR-029): the defect tap ends the inspection. */
+const LV2_HINT = 'Pilih 1 defect; inspeksi selesai otomatis.';
 
 /** All results rows on Home (label and value), to compare before and after. */
 const results = (page: Page) =>
@@ -71,50 +73,50 @@ const stat = (page: Page, label: string) =>
     .locator('.m100-stat', { hasText: label })
     .locator('b');
 
-test('records a REWORK with two defects, survives a reload and updates Home (AC-06.2, AC-07, AC-09)', async ({
+test('PSI lv.2: one defect per pair; the tap ends it, UNDO reopens it, a reload keeps it (ADR-029, AC-06.2)', async ({
   page,
 }) => {
   await openDefectScreen(page);
   await expect(pill(page, 'QUARTER')).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'END INSPECTION' })).toBeDisabled();
+  const end = page.getByRole('button', { name: 'END INSPECTION' });
+  await expect(end).toBeDisabled();
 
-  await page.getByRole('button', { name: 'REWORK' }).click();
+  await page.getByRole('button', { name: 'REWORK', exact: true }).click();
   await expect(toast(page)).toHaveText('Inspeksi REWORK dimulai');
+  await expect(page.getByText(LV2_HINT)).toBeVisible();
+  await expect(page.getByText(END_HINT)).toHaveCount(0);
   await openStitching(page);
   await expect(page.getByRole('navigation', { name: 'Posisi' })).toContainText('Medial Quarter');
-  await defectRow(page).click();
-  await expect(toast(page)).toHaveText('+1 Defect');
-  await defectRow(page).click();
-  await expect(defectRow(page)).toContainText('2');
-  await expect(pill(page, 'QUARTER')).toContainText('2');
-  const history = page.getByRole('region', { name: 'Riwayat defect' }).getByRole('listitem');
-  await expect(history).toHaveCount(1);
-  await expect(history.first()).toContainText(`Quarter › Medial Quarter · ${FAMILY} · REWORK`);
 
-  // AC-06.2: the inspection, the area path and the counts come back after a reload.
+  // AC-06.2: the active inspection and the area path come back after a reload.
   await page.reload();
-  await expect(page.getByRole('button', { name: 'REWORK' })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'REWORK', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  await expect(defectRow(page)).toContainText('2');
-  await expect(history).toHaveCount(1);
+  await expect(page.getByRole('navigation', { name: 'Posisi' })).toContainText('Medial Quarter');
 
-  await page.getByRole('button', { name: 'END INSPECTION' }).click();
-  await expect(toast(page)).toHaveText('Inspeksi selesai. 2 defect tercatat');
+  // The defect tap records the finding and ends the pair (ADR-029).
+  await defectRow(page).click();
+  await expect(toast(page)).toHaveText('Inspeksi selesai. 1 defect tercatat');
   await expect(page.getByText('Mulai inspeksi')).toBeVisible();
-
-  // AC-06.3: END INSPECTION needs a defect of the current inspection; the list is per inspection.
-  await page.getByRole('button', { name: 'B-GRADE' }).click();
-  const end = page.getByRole('button', { name: 'END INSPECTION' });
   await expect(end).toBeDisabled();
-  await expect(page.getByText(END_HINT)).toBeVisible();
+
+  // UNDO reopens the pair without its defect; the list is still open, so the PSI picks again.
+  await bar(page, 'UNDO').click();
+  await expect(toast(page)).toHaveText('Defect terakhir dibatalkan');
+  await expect(page.getByRole('button', { name: 'REWORK', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await expect(page.getByText('Belum ada defect tercatat untuk inspeksi ini.')).toBeVisible();
+  await defectRow(page).click();
+  await expect(toast(page)).toHaveText('Inspeksi selesai. 1 defect tercatat');
+
+  await page.getByRole('button', { name: 'B-GRADE', exact: true }).click();
+  await expect(toast(page)).toHaveText('Inspeksi B-GRADE dimulai');
   await openStitching(page);
   await defectRow(page).click();
-  await expect(toast(page)).toHaveText('+1 Defect dan B-Grade');
-  await expect(end).toBeEnabled();
-  await end.click();
   await expect(toast(page)).toHaveText('Inspeksi selesai. 1 defect tercatat');
 
   // PSI lv.2 (ADR-021): each ended pair counts, NO DEFECT adds an A-Grade pair.
@@ -122,13 +124,29 @@ test('records a REWORK with two defects, survives a reload and updates Home (AC-
   await expect(toast(page)).toHaveText('No Defect tercatat. A-Grade +1');
 
   await bar(page, 'HOME').click();
-  // 3 ended pairs (REWORK 2 defects, B-GRADE 1 defect, NO DEFECT 1 pair); BR-01/BR-02.
+  // 3 pairs (REWORK 1 defect, B-GRADE 1 defect, NO DEFECT); BR-01/BR-02.
   await expect(stat(page, 'Qty Inspection')).toHaveText('3');
-  await expect(stat(page, 'Qty Defect')).toHaveText('3');
+  await expect(stat(page, 'Qty Defect')).toHaveText('2');
   await expect(stat(page, 'Qty A-Grade')).toHaveText('1');
   await expect(stat(page, 'Qty B-Grade')).toHaveText('1');
-  await expect(stat(page, 'Defect Rate')).toHaveText('100,0%');
+  await expect(stat(page, 'Defect Rate')).toHaveText('66,7%');
   await expect(stat(page, 'Pass Rate (RFT)')).toHaveText('33,3%');
+});
+
+test('PSI lv.1: several defects per inspection and END INSPECTION, unchanged (ADR-029)', async ({
+  page,
+}) => {
+  await openDefectScreen(page, 'ANDI CONTOH');
+  await page.getByRole('button', { name: 'REWORK', exact: true }).click();
+  await expect(page.getByText(END_HINT)).toBeVisible();
+  await openStitching(page);
+  await defectRow(page).click();
+  await expect(toast(page)).toHaveText('+1 Defect');
+  await defectRow(page).click();
+  await expect(defectRow(page)).toContainText('2');
+  await expect(pill(page, 'QUARTER')).toContainText('2');
+  await page.getByRole('button', { name: 'END INSPECTION' }).click();
+  await expect(toast(page)).toHaveText('Inspeksi selesai. 2 defect tercatat');
 });
 
 test('UNDO, BACK and the back gesture (FR-08)', async ({ page }) => {
@@ -140,15 +158,16 @@ test('UNDO, BACK and the back gesture (FR-08)', async ({ page }) => {
   await expect(toast(page)).toHaveText('No Defect dibatalkan');
   await expect(bar(page, 'UNDO')).toBeDisabled();
 
-  await page.getByRole('button', { name: 'REWORK' }).click();
+  await page.getByRole('button', { name: 'REWORK', exact: true }).click();
   await openStitching(page);
   await defectRow(page).click();
-  await expect(defectRow(page)).toContainText('1');
+  await expect(toast(page)).toHaveText('Inspeksi selesai. 1 defect tercatat');
+  // ADR-029: UNDO reopens the pair its defect tap ended.
   await bar(page, 'UNDO').click();
   await expect(toast(page)).toHaveText('Defect terakhir dibatalkan');
   await expect(page.getByText('Belum ada defect tercatat untuk inspeksi ini.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'END INSPECTION' })).toBeDisabled();
-  await expect(page.getByText(END_HINT)).toBeVisible();
+  await expect(page.getByText(LV2_HINT)).toBeVisible();
 
   // BACK and the Android back gesture (doc 05 §2) both go up: families, sub-areas, no area, then Home.
   await page.goBack();
@@ -166,11 +185,11 @@ test('UNDO, BACK and the back gesture (FR-08)', async ({ page }) => {
   await bar(page, 'UNDO').click();
   await expect(toast(page)).toHaveText('Inspeksi dibatalkan');
   await expect(page.getByText('Mulai inspeksi')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'REWORK' })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'REWORK', exact: true })).toHaveAttribute(
     'aria-pressed',
     'false',
   );
-  await expect(page.getByText(END_HINT)).toHaveCount(0);
+  await expect(page.getByText(LV2_HINT)).toHaveCount(0);
   await expect(bar(page, 'UNDO')).toBeDisabled();
   await bar(page, 'HOME').click();
   await expect(page.getByText(/^Inspeksi berjalan\./)).toHaveCount(0);
@@ -207,8 +226,9 @@ test('PSI lv.2: NO DEFECT shows in the history; UNDO takes back extra taps one b
 });
 
 test('a defect tap gives feedback within 100 ms (NFR-03, AC-07.2)', async ({ page }) => {
-  await openDefectScreen(page);
-  await page.getByRole('button', { name: 'REWORK' }).click();
+  // PSI lv.1: one inspection takes the repeated taps (ADR-029 limits PSI lv.2 to one).
+  await openDefectScreen(page, 'ANDI CONTOH');
+  await page.getByRole('button', { name: 'REWORK', exact: true }).click();
   await openStitching(page);
   // One unmeasured tap first: the first run of a code path in a dev build is not what the PSI feels.
   await defectRow(page).click();
@@ -265,7 +285,7 @@ test('PSI lv.1: END INSPECTION waits for a defect and the list is per inspection
   await expect(page.getByRole('button', { name: 'NO DEFECT', exact: true })).toHaveCount(0);
 
   const end = page.getByRole('button', { name: 'END INSPECTION' });
-  await page.getByRole('button', { name: 'REWORK' }).click();
+  await page.getByRole('button', { name: 'REWORK', exact: true }).click();
   await expect(toast(page)).toHaveText('Inspeksi REWORK dimulai');
   await expect(end).toBeDisabled();
   await expect(page.getByText(END_HINT)).toBeVisible();
@@ -288,7 +308,7 @@ test('PSI lv.1: END INSPECTION waits for a defect and the list is per inspection
   await page.getByRole('button', { name: 'INSPECTION', exact: true }).click();
 
   // A new inspection starts with an empty list; the ended one stays on Home.
-  await page.getByRole('button', { name: 'B-GRADE' }).click();
+  await page.getByRole('button', { name: 'B-GRADE', exact: true }).click();
   await expect(toast(page)).toHaveText('Inspeksi B-GRADE dimulai');
   await expect(history).toHaveCount(0);
   await expect(page.getByText('Belum ada defect tercatat untuk inspeksi ini.')).toBeVisible();
@@ -334,13 +354,13 @@ for (const viewport of VIEWPORTS) {
 
     await openDefectScreen(page);
     await check('idle');
-    await page.getByRole('button', { name: 'REWORK' }).click();
-    // AC-06.3: an active inspection with no defect shows the hint under END INSPECTION.
-    await expect(page.getByText(END_HINT)).toBeVisible();
+    await page.getByRole('button', { name: 'REWORK', exact: true }).click();
+    // AC-06.3: an active inspection with no defect shows the hint under END INSPECTION (ADR-029 text).
+    await expect(page.getByText(LV2_HINT)).toBeVisible();
     await check('no-defect');
     await openStitching(page);
     await defectRow(page).click();
-    await expect(defectRow(page)).toContainText('1');
-    await check('defects');
+    await expect(toast(page)).toHaveText('Inspeksi selesai. 1 defect tercatat');
+    await check('ended');
   });
 }

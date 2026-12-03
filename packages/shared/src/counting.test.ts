@@ -12,6 +12,7 @@ import {
   defectRows,
   emptySession,
   endInspection,
+  findingQtyMax,
   findings,
   findingsOf,
   noDefect,
@@ -20,6 +21,8 @@ import {
   recordDefect,
   noDefectMax,
   replay,
+  setDefectQty,
+  setFindingQty,
   setNoDefect,
   setQtyInspection,
   setReworkApproved,
@@ -63,11 +66,20 @@ class Tablet {
   readonly events: SessionEvent[] = [];
   state: SessionState;
 
+  /**
+   * `legacy` (default for `TAPPED`): defect taps are stored as an app version before ADR-029 stored them, several
+   * per inspection and ended with END INSPECTION. Those sessions stay valid (ADR-029 decision 4), and the ADR-021
+   * tables are reproduced with them. `legacy: false` taps PSI lv.2 through the commands of ADR-029.
+   */
+  readonly legacy: boolean;
+
   constructor(
     readonly po: PoQuantities = PO,
     mode: CountingMode = 'ENTERED',
+    options: { legacy?: boolean } = {},
   ) {
     this.state = mode === 'ENTERED' ? EMPTY_SESSION : emptySession(mode);
+    this.legacy = options.legacy ?? mode === 'TAPPED';
   }
 
   private store(payload: SessionEventPayload | null): this {
@@ -99,11 +111,25 @@ class Tablet {
     return this.start('B-GRADE');
   }
   defect(defectId: string, areaId?: string) {
-    return this.store(recordDefect(this.state, entry(defectId, areaId)));
+    return this.tapDefect(entry(defectId, areaId));
   }
   /** A defect tap and the soiling area chosen in the modal (ADR-027). */
   soiled(defectId: string, soilingAreaId: string, areaId?: string) {
-    return this.store(recordDefect(this.state, entry(defectId, areaId), soilingAreaId));
+    return this.tapDefect(entry(defectId, areaId), soilingAreaId);
+  }
+  private tapDefect(found: AreaMapEntry, soilingAreaId?: string) {
+    if (!this.legacy) return this.store(recordDefect(this.state, found, soilingAreaId));
+    // The command before ADR-029: any number of defects while an inspection is active, no `end`.
+    if (!this.state.active) return this.store(null);
+    const { areaId, subAreaId, familyId, defectId } = found;
+    return this.push({
+      type: 'DEFECT',
+      areaId,
+      subAreaId,
+      familyId,
+      defectId,
+      ...(soilingAreaId ? { soilingAreaId } : {}),
+    });
   }
   end() {
     return this.store(endInspection(this.state));
@@ -129,6 +155,190 @@ class Tablet {
 
 /** Qty Inspection, Qty A-Grade, Qty Defect, Qty B-Grade. */
 const quantities = (t: SessionTotals) => [t.qtyInspection, t.qtyAGrade, t.qtyDefect, t.qtyBGrade];
+
+it('ENTERED: keeps the pair when changing finding quantities and removes one unit per active UNDO', () => {
+  const tablet = new Tablet(PO, 'ENTERED').bGrade().defect('D035');
+  const finding = tablet.state.recorded[0]!;
+  const events = setFindingQty(tablet.state, finding.seq!, 5)!;
+  expect(events).toEqual([
+    expect.objectContaining({
+      type: 'CORRECT_DEFECT',
+      qty: 5,
+      replacement: { ...entry('D035'), inspectionType: 'B-GRADE' },
+    }),
+  ]);
+  for (const event of events) tablet.push(event);
+  expect(tablet.totals).toMatchObject({ qtyDefect: 5, qtyBGrade: 5 });
+  expect(tablet.state.counts).toEqual({ rework: 0, bGrade: 1 });
+  tablet.undo().end();
+  expect(tablet.totals).toMatchObject({ qtyDefect: 4, qtyBGrade: 4 });
+  for (const event of setDefectQty(tablet.state, finding, 2, tablet.po)!) tablet.push(event);
+  expect(tablet.totals).toMatchObject({ qtyDefect: 2, qtyBGrade: 2 });
+  expect(replay(tablet.events, 'ENTERED')).toEqual(tablet.state);
+  for (const event of setFindingQty(tablet.state, finding.seq!, 0)!) tablet.push(event);
+  expect(tablet.totals).toMatchObject({ qtyDefect: 0, qtyBGrade: 0 });
+  expect(tablet.state.counts).toEqual({ rework: 0, bGrade: 0 });
+});
+
+describe('PSI lv.2: one defect per inspection (ADR-029)', () => {
+  const lv2 = (po: PoQuantities = PO) => new Tablet(po, 'TAPPED', { legacy: false });
+
+  it('the defect tap records the finding and ends the inspection in one event', () => {
+    const tablet = lv2().rework().defect('D035');
+    expect(tablet.events.at(-1)).toMatchObject({ type: 'DEFECT', defectId: 'D035', end: true });
+    expect(tablet.events.map((e) => e.type)).toEqual(['START_REWORK', 'DEFECT']);
+    expect(tablet.state.active).toBeNull();
+    expect(tablet.state.undo).toBe('DEFECT_END');
+    expect(quantities(tablet.totals)).toEqual([1, 0, 1, 0]);
+    expect(endInspection(tablet.state)).toBeNull();
+    // The next pair starts at once.
+    tablet.bGrade().soiled('D035', 'S05', 'A01');
+    expect(tablet.events.at(-1)).toMatchObject({ soilingAreaId: 'S05', end: true });
+    expect(quantities(tablet.totals)).toEqual([2, 0, 2, 1]);
+  });
+
+  it('UNDO reopens the inspection without its defect; a second UNDO cancels the start', () => {
+    const tablet = lv2().noDefect(2).rework().defect('D035');
+    tablet.undo();
+    expect(tablet.state.active).toMatchObject({ type: 'REWORK', defects: [] });
+    expect(tablet.state.recorded).toEqual([]);
+    expect(tablet.state.undo).toBe('INSPECTION');
+    expect(tablet.state.ended).toBeUndefined();
+    expect(quantities(tablet.totals)).toEqual([2, 2, 0, 0]);
+    // Another defect for the same pair, then UNDO back to the start and cancel it.
+    tablet.defect('D005').undo().undo();
+    expect(tablet.state.active).toBeNull();
+    expect(tablet.state.counts).toEqual({ rework: 0, bGrade: 0 });
+    expect(quantities(tablet.totals)).toEqual([2, 2, 0, 0]);
+    // UNDO never reaches the NO DEFECT taps before the start.
+    expect(undo(tablet.state)).toBeNull();
+    expect(replay(tablet.events, 'TAPPED')).toEqual(tablet.state);
+  });
+
+  it('UNDO cannot reopen an inspection once anything else happened after its defect', () => {
+    const tablet = lv2().rework().defect('D035').noDefect();
+    tablet.undo();
+    expect(tablet.state.noDefect).toBe(0);
+    expect(undo(tablet.state)).toBeNull();
+    expect(tablet.state.recorded).toHaveLength(1);
+
+    const corrected = lv2().rework().defect('D035');
+    const seq = corrected.state.recorded[0]!.seq!;
+    corrected.push({
+      type: 'CORRECT_DEFECT',
+      defectSeq: seq,
+      replacement: { ...entry('D005'), inspectionType: 'REWORK' },
+    });
+    expect(undo(corrected.state)).toBeNull();
+    expect(corrected.state.ended).toBeUndefined();
+  });
+
+  it('refuses a second defect in an inspection that an older app version filled, which END still ends', () => {
+    const tablet = new Tablet(PO, 'TAPPED').rework().defect('D035').defect('D005');
+    expect(recordDefect(tablet.state, entry('D049'))).toBeNull();
+    expect(endInspection(tablet.state)).toEqual({ type: 'END' });
+    tablet.end();
+    expect(quantities(tablet.totals)).toEqual([1, 0, 2, 0]);
+  });
+
+  it('replays a session stored before ADR-029 to the same state as before', () => {
+    const before = new Tablet(PO, 'TAPPED')
+      .noDefect(3)
+      .bGrade()
+      .defect('D035')
+      .defect('D005')
+      .end();
+    const state = replay(before.events, 'TAPPED');
+    expect(state).toEqual(before.state);
+    expect(state.ended).toBeUndefined();
+    expect(quantities(totals(state, PO))).toEqual([4, 3, 2, 2]);
+  });
+
+  it('ENTERED keeps several defects per inspection and END INSPECTION', () => {
+    const tablet = new Tablet(PO, 'ENTERED').rework().defect('D035').defect('D005');
+    expect(tablet.events.filter((e) => e.type === 'DEFECT').every((e) => !('end' in e))).toBe(true);
+    expect(tablet.state.active?.defects).toHaveLength(2);
+    tablet.end();
+    expect(tablet.state.active).toBeNull();
+  });
+
+  it('QTY DEFECT adds whole pairs up to the maximum and removes pairs again', () => {
+    const po: PoQuantities = { orderQty: 5, partial: null };
+    const tablet = lv2(po).noDefect(1).bGrade().defect('D035');
+    const seq = tablet.state.recorded[0]!.seq!;
+    expect(findingQtyMax(tablet.state, seq, po)).toBe(4);
+    expect(setFindingQty(tablet.state, seq, 5, po)).toBeNull();
+    const events = setFindingQty(tablet.state, seq, 3, po)!;
+    expect(events.map((e) => e.type)).toEqual([
+      'START_BGRADE',
+      'DEFECT',
+      'END',
+      'START_BGRADE',
+      'DEFECT',
+      'END',
+    ]);
+    for (const event of events) tablet.push(event);
+    expect(tablet.state.counts).toEqual({ rework: 0, bGrade: 3 });
+    expect(quantities(tablet.totals)).toEqual([4, 1, 3, 3]);
+    expect(findingQtyMax(tablet.state, seq, po)).toBe(4);
+
+    for (const event of setFindingQty(tablet.state, seq, 1, po)!) tablet.push(event);
+    expect(tablet.state.counts).toEqual({ rework: 0, bGrade: 1 });
+    expect(quantities(tablet.totals)).toEqual([2, 1, 1, 1]);
+    expect(replay(tablet.events, 'TAPPED')).toEqual(tablet.state);
+  });
+
+  it('QTY DEFECT adds no pair while an inspection is active, and has no maximum in ENTERED', () => {
+    const tablet = lv2().rework().defect('D035').bGrade();
+    const seq = tablet.state.recorded[0]!.seq!;
+    expect(findingQtyMax(tablet.state, seq, PO)).toBe(1);
+    expect(setFindingQty(tablet.state, seq, 2, PO)).toBeNull();
+    const entered = new Tablet(PO, 'ENTERED').rework().defect('D035');
+    expect(findingQtyMax(entered.state, entered.state.recorded[0]!.seq!, PO)).toBeNull();
+  });
+});
+
+describe('correcting recorded defects', () => {
+  it('moves the inspection type of a whole pair and removes it when its last finding is deleted', () => {
+    const tablet = new Tablet(PO, 'TAPPED')
+      .noDefect(2)
+      .rework()
+      .defect('D035')
+      .defect('D005')
+      .end();
+    const [first, second] = tablet.state.recorded;
+    tablet.push({
+      type: 'CORRECT_DEFECT',
+      defectSeq: first!.seq!,
+      replacement: { ...entry('D049'), inspectionType: 'B-GRADE' },
+    });
+    expect(tablet.state.counts).toEqual({ rework: 0, bGrade: 1 });
+    expect(findings(tablet.state).map((f) => [f.defectId, f.inspectionType])).toEqual([
+      ['D049', 'B-GRADE'],
+      ['D005', 'B-GRADE'],
+    ]);
+    tablet.push({ type: 'CORRECT_DEFECT', defectSeq: first!.seq!, replacement: null });
+    expect(tablet.state.counts.bGrade).toBe(1);
+    tablet.push({ type: 'CORRECT_DEFECT', defectSeq: second!.seq!, replacement: null });
+    expect(tablet.state.counts).toEqual({ rework: 0, bGrade: 0 });
+    expect(quantities(tablet.totals)).toEqual([2, 2, 0, 0]);
+    expect(replay(tablet.events, 'TAPPED')).toEqual(tablet.state);
+  });
+
+  it('preserves manual quantity and lets UNDO cancel an active pair with no findings', () => {
+    const tablet = new Tablet().qty(2).bGrade().defect('D005');
+    tablet.push({
+      type: 'CORRECT_DEFECT',
+      defectSeq: tablet.state.recorded[0]!.seq!,
+      replacement: null,
+    });
+    expect(tablet.state.active?.defects).toEqual([]);
+    expect(endInspection(tablet.state)).toBeNull();
+    tablet.undo();
+    expect(tablet.state.counts).toEqual({ rework: 0, bGrade: 0 });
+    expect(tablet.state.qtyInspection).toBe(2);
+  });
+});
 
 describe('ADR-019 counting table', () => {
   // Columns: Qty Inspection, Qty A-Grade, Qty Defect, Qty B-Grade.
@@ -1217,7 +1427,18 @@ describe('rework approval and report figures (BR-11, ADR-022 decision 7)', () =>
     expect(all.map((row) => row.defectId)).toEqual([...ids].reverse());
     expect(top5(list, mapping)).toEqual(all.slice(0, 5));
     expect(allDefects([], mapping)).toEqual([]);
-    expect(() => allDefects(list, { defect: () => undefined })).toThrow('Unknown defect');
+  });
+
+  it('ranks a defect the mapping does not know by its id, without a category, and never throws', () => {
+    const t = new Tablet().rework().defect('D001').defect('D001').defect('D005');
+    const list = findings(t.state);
+    const known = (id: string) => (id === 'D001' ? mapping.defect(id) : undefined);
+    const all = allDefects(list, { defect: known });
+    expect(all.map((row) => [row.defectId, row.qty, row.classification])).toEqual([
+      ['D001', 2, mapping.defect('D001')!.classification],
+      ['D005', 1, null],
+    ]);
+    expect(allDefects(list, { defect: () => undefined })).toHaveLength(2);
   });
 });
 

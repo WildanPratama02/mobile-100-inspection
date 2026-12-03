@@ -224,17 +224,17 @@ const versionColumns = (x: string) => `
 
 const ORIGINAL_SQL = `SELECT ${versionColumns('s')}, 0 AS "revisionNo", NULL::uuid AS "revisionId",
     NULL::timestamptz AS "correctedAt", NULL::text AS "correctedBy", NULL::text AS "correctionReason"
-  FROM submissions s`;
+  FROM v_active_submissions s`;
 const REVISION_SQL = `SELECT ${versionColumns('r')}, r.revision_no AS "revisionNo", r.id AS "revisionId",
     r.created_at AS "correctedAt", r.admin_username AS "correctedBy", r.reason AS "correctionReason"
-  FROM submission_revisions r JOIN submissions s ON s.id = r.submission_id`;
+  FROM submission_revisions r JOIN v_active_submissions s ON s.id = r.submission_id`;
 
 /** The effective version of the submissions matching `where` (on `s`), with its revision when it has one. */
 const effectiveSql = (where: string) => `
   SELECT ${versionColumns('v')},
          CASE WHEN r.id IS NULL THEN 0 ELSE r.revision_no END AS "revisionNo", r.id AS "revisionId",
          r.created_at AS "correctedAt", r.admin_username AS "correctedBy", r.reason AS "correctionReason"
-    FROM submissions s
+    FROM v_active_submissions s
     LEFT JOIN LATERAL (
       SELECT * FROM submission_revisions x WHERE x.submission_id = s.id ORDER BY x.revision_no DESC LIMIT 1
     ) r ON true
@@ -281,13 +281,21 @@ interface PhotoRow {
   sizeBytes: number;
 }
 
+/** Serialize corrections and deletions without needing UPDATE on the immutable submission. */
+export async function lockSubmission(submissionId: string, tx: Queryable): Promise<void> {
+  await tx.query(
+    "SELECT pg_advisory_xact_lock(hashtextextended('submission_revision:' || $1::uuid::text, 0))",
+    [submissionId],
+  );
+}
+
 export class PgSubmissionRevisionRepository implements SubmissionRevisionRepository {
   constructor(private readonly db: Database) {}
 
   async latestRevisionNo(submissionId: string, q: Queryable = this.db): Promise<number | null> {
     const { rows } = await q.query<{ n: number }>(
       `SELECT (SELECT coalesce(max(revision_no), 0) FROM submission_revisions WHERE submission_id = s.id)::integer AS n
-         FROM submissions s WHERE s.id = $1::uuid`,
+         FROM v_active_submissions s WHERE s.id = $1::uuid`,
       [submissionId],
     );
     return rows[0]?.n ?? null;
@@ -328,12 +336,7 @@ export class PgSubmissionRevisionRepository implements SubmissionRevisionReposit
   }
 
   async lockForRevision(submissionId: string, tx: Queryable): Promise<number | null> {
-    // A transaction advisory lock, not FOR UPDATE: that needs the UPDATE grant m100_app must not have (BR-07).
-    // The unique (submission_id, revision_no) still refuses a second revision with the same number.
-    await tx.query(
-      "SELECT pg_advisory_xact_lock(hashtextextended('submission_revision:' || $1::text, 0))",
-      [submissionId],
-    );
+    await lockSubmission(submissionId, tx);
     return this.latestRevisionNo(submissionId, tx);
   }
 
@@ -446,10 +449,11 @@ export class PgSubmissionRevisionRepository implements SubmissionRevisionReposit
   async history(submissionId: string, q: Queryable = this.db): Promise<HistoryEntry[]> {
     const { rows } = await q.query<HistoryEntry>(
       `SELECT 0 AS "revisionNo", received_at AS at, username AS by, NULL::text AS reason, NULL::jsonb AS changes
-         FROM submissions WHERE id = $1::uuid
+         FROM v_active_submissions WHERE id = $1::uuid
        UNION ALL
-       SELECT revision_no, created_at, admin_username, reason, changes
-         FROM submission_revisions WHERE submission_id = $1::uuid
+       SELECT r.revision_no, r.created_at, r.admin_username, r.reason, r.changes
+         FROM submission_revisions r JOIN v_active_submissions s ON s.id = r.submission_id
+        WHERE r.submission_id = $1::uuid
        ORDER BY 1`,
       [submissionId],
     );
@@ -490,7 +494,11 @@ export class PgSubmissionRevisionRepository implements SubmissionRevisionReposit
     const { rows } = await q.query<PhotoRow>(
       `SELECT 'revision' AS source, id::text AS id, defect_id AS "defectId", object_key AS "objectKey",
               encode(sha256, 'hex') AS sha256, size_bytes AS "sizeBytes", '' AS key
-         FROM submission_revision_photos WHERE id = $1::bigint`,
+         FROM submission_revision_photos p WHERE id = $1::bigint
+          AND EXISTS (
+            SELECT 1 FROM submission_revisions r JOIN v_active_submissions s ON s.id = r.submission_id
+             WHERE r.id = p.revision_id
+          )`,
       [id],
     );
     return rows[0] ? toPhoto(rows[0]) : null;

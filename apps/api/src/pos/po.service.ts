@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Po } from '@m100/shared';
+import type { Po, PoInspection } from '@m100/shared';
 import { z } from 'zod';
 import { ApiProblem } from '../errors/problem';
 import { validationFailed } from '../errors/validation';
@@ -57,6 +57,10 @@ export class PoService {
     if (!found?.active) throw new ApiProblem('PO_NOT_FOUND');
     const { po: number, article, model, destination, orderQty, podd, crd } = found;
     return { po: number, article, model, destination, orderQty, podd, crd };
+  }
+
+  async inspectionHistory(po: string): Promise<{ items: PoInspection[] }> {
+    return { items: await this.read(() => this.pos.inspectionHistory(po)) };
   }
 
   /** A database error flips the `DB` check and answers `503 DB_UNAVAILABLE` (doc 03 §5.7). */

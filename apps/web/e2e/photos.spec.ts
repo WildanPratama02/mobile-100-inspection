@@ -38,7 +38,7 @@ async function homeWithDefect(page: Page, name: string) {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'INSPECTION', exact: true }).click();
-  await page.getByRole('button', { name: 'REWORK' }).click();
+  await page.getByRole('button', { name: 'REWORK', exact: true }).click();
   await page
     .getByRole('group', { name: 'Pilih area sepatu' })
     .getByRole('button', { name: 'QUARTER' })
@@ -48,7 +48,10 @@ async function homeWithDefect(page: Page, name: string) {
   await pane.getByRole('button', { name: new RegExp(`^${FAMILY}`) }).click();
   const defect = pane.getByRole('button', { name: new RegExp(`^${DEFECT}`) });
   await defect.click();
-  await expect(defect).toContainText('1');
+  // PSI lv.1: the inspection stays active; PSI lv.2: the defect tap ends the pair (ADR-029).
+  await expect(page.getByRole('status')).toHaveText(
+    /^(\+1 Defect|Inspeksi selesai\. 1 defect tercatat)$/,
+  );
   await page
     .getByRole('navigation', { name: 'Navigasi input defect' })
     .getByRole('button', { name: 'HOME' })

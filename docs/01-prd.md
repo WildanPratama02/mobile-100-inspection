@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.12 — 28 Nov 2026 (ADR-027): soiling area of contamination and over-cement findings (FR-07.7, AC-07.5–07.7). 0.11 — 28 Nov 2026 (ADR-026): adidas CTQ / FTW defect catalogue and area buttons (FR-07, AC-07.1), Super Admin with full master editing and layered delete (FR-14, AC-14.2, AC-14.5–14.8), catalogue import format, glossary. 0.10 — 19 Nov 2026 (ADR-024): admins correct a submitted PO as a new revision with a reason (FR-17, BR-07, AC-14.4); the PSI sees the correction on the tablet and exports use it (AC-12.5). 0.9.3 — 10 Nov 2026 (ADR-023): PSI lv.2 sets the NO DEFECT total with the number pad from the history row (FR-06, FR-08, FR-09, AC-09.3, BR-01); defect photo from the camera or the gallery (FR-10, AC-10.7). 0.9.2 — 10 Nov 2026: Home button ADD DEFECT renamed INSPECTION; UNDO repeats through the latest NO DEFECT taps (FR-08); NO DEFECT row in the history (FR-09). 0.9.1 — 10 Nov 2026: exports from the sealed submission, enabled after SUBMIT PO (FR-12, AC-12.1–12.4); HAPUS DATA DEFECT (AC-04.3). 0.9 — 30 Oct 2026 (ADR-022): ALL DEFECT and photos per defect, INSPECTION REWORK QTY, REWORK AND APPROVED (FR-16, BR-11), END INSPECTION requires a finding, template exports. v0.8 — 29 Oct 2026 (ADR-021): PSI lv.2 counts Qty Inspection with NO DEFECT and END INSPECTION again (A-Grade = NO DEFECT, upper limit); PSI lv.1 keeps FR-15; tablet data per factory and cell (AC-02.4); exports without Foto column and defect list (FR-12). v0.7 — Qty Inspection entered by the PSI, NO DEFECT removed, Qty A-Grade = Qty Inspection − Qty Defect (ADR-019 as revised 28 Oct 2026; FR-15, BR-01, BR-02, BR-10). v0.6: backend moved to PostgreSQL + photo store; admin screens added (ADR-018) |
+| Version | 0.14 — 1 Dec 2026 (ADR-029): PSI lv.2 records one defect per inspection, the defect tap ends it and UNDO reopens it (FR-06.6, FR-07.3, FR-08, AC-06.3, AC-06.4, AC-07.2). 0.13 — 1 Dec 2026 (ADR-028): SHAS per PO viewable on Home (FR-18, AC-18.1–18.6), SHAS mapping and PDFs in the admin app (FR-14.9, AC-14.9–14.11), glossary. 0.12 — 28 Nov 2026 (ADR-027): soiling area of contamination and over-cement findings (FR-07.7, AC-07.5–07.7). 0.11 — 28 Nov 2026 (ADR-026): adidas CTQ / FTW defect catalogue and area buttons (FR-07, AC-07.1), Super Admin with full master editing and layered delete (FR-14, AC-14.2, AC-14.5–14.8), catalogue import format, glossary. 0.10 — 19 Nov 2026 (ADR-024): admins correct a submitted PO as a new revision with a reason (FR-17, BR-07, AC-14.4); the PSI sees the correction on the tablet and exports use it (AC-12.5). 0.9.3 — 10 Nov 2026 (ADR-023): PSI lv.2 sets the NO DEFECT total with the number pad from the history row (FR-06, FR-08, FR-09, AC-09.3, BR-01); defect photo from the camera or the gallery (FR-10, AC-10.7). 0.9.2 — 10 Nov 2026: Home button ADD DEFECT renamed INSPECTION; UNDO repeats through the latest NO DEFECT taps (FR-08); NO DEFECT row in the history (FR-09). 0.9.1 — 10 Nov 2026: exports from the sealed submission, enabled after SUBMIT PO (FR-12, AC-12.1–12.4); HAPUS DATA DEFECT (AC-04.3). 0.9 — 30 Oct 2026 (ADR-022): ALL DEFECT and photos per defect, INSPECTION REWORK QTY, REWORK AND APPROVED (FR-16, BR-11), END INSPECTION requires a finding, template exports. v0.8 — 29 Oct 2026 (ADR-021): PSI lv.2 counts Qty Inspection with NO DEFECT and END INSPECTION again (A-Grade = NO DEFECT, upper limit); PSI lv.1 keeps FR-15; tablet data per factory and cell (AC-02.4); exports without Foto column and defect list (FR-12). v0.7 — Qty Inspection entered by the PSI, NO DEFECT removed, Qty A-Grade = Qty Inspection − Qty Defect (ADR-019 as revised 28 Oct 2026; FR-15, BR-01, BR-02, BR-10). v0.6: backend moved to PostgreSQL + photo store; admin screens added (ADR-018) |
 | Date | 30 Oct 2026 |
 | Owner | QIP Digital Team, PT Parkland World Indonesia |
 | Related | [00 Document Map](00-document-map.md), [07 Decision Log](07-decision-log.md), clickable prototype "Mobile 100% Inspection" v3 |
@@ -34,7 +34,7 @@ Today PSI record defects on paper during inspection and share them through a Wha
 | PSI lv.1 | Line inspector | `level` = `PSI lv.1` | Everything in §5, except attaching photos |
 | PSI lv.2 | Senior line inspector | `level` = `PSI lv.2` | Everything in §5, and **must** attach a photo to every defect with a finding before Submit PO or export |
 | Leader Quality | Reads results | — (not a tablet user) | Reads results through the admin app's submission list and CSV export, or database views (OQ-13) |
-| Admin | QIP Digital Team and designated maintainers | username + password (admin app), role `admin` | Maintains PSI users, factories/cells, POs, defects and area map; views and exports submissions (read-only); manages admins; sees the audit log (FR-14). Tablets are registered by QIP Digital with server commands, not in the admin app |
+| Admin | QIP Digital Team and designated maintainers | username + password (admin app), role `admin` | Maintains PSI users, factories/cells, POs, defects and area map. Views, exports, corrects and removes submissions, manages admins and sees the audit log (FR-14). QIP Digital registers tablets with server commands. |
 | Super Admin | Designated owners of the master data (ADR-026) | admin account with role `super_admin` | Everything an Admin does, plus edit every field of every master table (the defect catalogue included), delete (layered: unused rows removed, used rows archived), restore, and give or remove the Super Admin role (FR-14) |
 
 The PSI app has no admin features; admins use a separate web app (FR-14, ADR-018). On 15 Oct 2026 the old `USER_LIST` held 14 distinct PSI names: 6 at PSI lv.1 and 8 at PSI lv.2; they are the first import.
@@ -53,6 +53,7 @@ The PSI app has no admin features; admins use a separate web app (FR-14, ADR-018
 - Photo evidence for every defect with a finding (PSI lv.2).
 - INSPECTION REWORK QTY (read-only) and REWORK AND APPROVED (number pad, both levels).
 - Export the current session to PDF and Excel.
+- SHAS of the selected PO, viewed in the app from the Home info strip, also offline (FR-18, ADR-028).
 - SUBMIT PO: store the session in the database (`submissions`, `submission_findings`, `submission_photos`).
 - Working without Wi-Fi: inspection continues offline, and Submit PO waits in the tablet's outbox until the connection returns.
 - **Admin web app** (FR-14): master data (with one-time import from CSV/XLSX), a DataTable of submitted inspections, corrections of submitted inspections (FR-17, ADR-024), admins, audit log.
@@ -205,15 +206,18 @@ The defect screen has REWORK and B-GRADE buttons (and NO DEFECT for PSI lv.2, AD
 4. **END INSPECTION** ends the active inspection and disables defect input again. It is disabled when no inspection is active or the current inspection has no defect (AC-06.3). For PSI lv.2 the pair counts in Qty Inspection from here (ADR-021).
 5. **Upper limit (PSI lv.2, ADR-021).** NO DEFECT, REWORK and B-GRADE are disabled once the pairs tapped (the active one included) reach the PO's partial quantity, otherwise its Qty Order, with a notice that says so. Defect taps inside an open inspection are never refused.
 
+6. **One defect per inspection (PSI lv.2, ADR-029).** Tapping a defect records it and ends the inspection at once; END INSPECTION is not needed. PSI lv.1 records any number of defects and ends with END INSPECTION.
+
 - AC-06.1 Defects can be recorded only while a REWORK or B-GRADE inspection is active.
 - AC-06.2 An active inspection survives HOME, switching to another screen, reloading or closing the app; returning to the defect screen shows it still active.
-- AC-06.3 END INSPECTION is disabled until the current inspection has at least one defect. UNDO of its last defect disables it again; UNDO of the empty start cancels a mistaken REWORK / B-GRADE inspection. Each start clears the current-inspection list; session totals stay on Home (ADR-022).
+- AC-06.3 END INSPECTION is disabled until the current inspection has at least one defect. UNDO of its last defect disables it again; UNDO of the empty start cancels a mistaken REWORK / B-GRADE inspection. Each start clears the current-inspection list; session totals stay on Home (ADR-022). For PSI lv.2 (ADR-029) END INSPECTION is enabled only for an inspection that already held defects before the update.
+- AC-06.4 (ADR-029) PSI lv.2: the first defect tap of an inspection ends it (toast "Inspeksi selesai. 1 defect tercatat") and the pair counts in Qty Inspection; a second defect cannot be recorded in the same inspection; UNDO right after reopens the inspection without its defect.
 
 ### FR-07 Recording a defect (M) — revised 28 Nov 2026, ADR-026
 
 1. The Defect screen shows the active **areas of the adidas FTW catalogue** as buttons under the grey adidas Trefoil logo: 100 PACKING AND LABELING, 200 INSIDE THE SHOE, 300 UPPER, 400 BOTTOM AND STOCKFITTING, 500 ASSEMBLING, 600 CLEATS AND SPIKES, 1100 SLIDES/SANDALS, 1200 KNITTING UPPER, 1300 NO SEW, 1400 OTHER DEFECTS.
 2. **UPPER** opens a modal with its **sub-areas** (310 UPPER MATERIALS, 320 UPPER STITCHING, 330 UPPER TREATMENTS, 340 UPPER APPEARANCE, 350 LACES / VELCROS / SPEED LACE, 360 OTHER DEFECTS). The right panel then lists the **CTQ classifications** of the area or sub-area, then the **FTW defects** of the chosen CTQ, each with its description, FTW code and category. A level with only one option is skipped (BR-08).
-3. Tapping a defect records one finding (BR-01) for the current area, sub-area and inspection type. The PSI can tap several defects, or the same defect several times, while the list stays open.
+3. Tapping a defect records one finding (BR-01) for the current area, sub-area and inspection type. PSI lv.1 can tap several defects, or the same defect several times, while the list stays open. PSI lv.2 records one defect per inspection; the tap ends it (FR-06.6, ADR-029).
 4. The category (MINOR, MAJOR, CRITICAL, or none for the Other Defects) comes from the catalogue; the PSI never chooses it (BR-03).
 5. A breadcrumb above the list shows the path (for example `UPPER › UPPER STITCHING › 51.6 Stitch / Seam appearance`). Tapping an earlier crumb goes back to that level.
 6. Each area button shows how many defects were recorded in that area in the active inspection.
@@ -225,7 +229,7 @@ The defect screen has REWORK and B-GRADE buttons (and NO DEFECT for PSI lv.2, AD
 
 7. **Soiling area** (ADR-027): tapping a contamination or over-cement defect (CTQ 51.4 / 51.5) whose sub-area has a soiling list opens a modal of soiling areas (for example TOE CAP, VAMP, HEEL for UPPER APPEARANCE). The PSI must choose one; BATAL records nothing. The same defect on two soiling areas is two findings. A defect without a soiling list is recorded at once.
 
-- AC-07.5 The soiling areas offered depend on the sub-area and the CTQ: "contamination only" areas (for example COLLAR OUT, CAPSOLE) are not offered for over cement.
+- AC-07.5 The soiling areas offered depend on the sub-area and the CTQ. Upper contamination includes COLLAR, QUARTER, OVERLAY and MUDGUARD. Bottom contamination and over cement both offer MIDSOLE and OUTSOLE.
 - AC-07.6 The history, ALL DEFECT and both exports show the soiling area next to the defect; the defect keeps one photo for all its soiling areas.
 - AC-07.7 A tablet of an older version, or a session recorded before a soiling list existed, still submits its findings without a soiling area.
 
@@ -235,6 +239,7 @@ The defect screen has REWORK and B-GRADE buttons (and NO DEFECT for PSI lv.2, AD
 - **HOME** returns to Home. The active inspection stays active.
 - **UNDO**:
   - during an active inspection with recorded defects, it removes the last defect recorded in that inspection;
+  - right after a PSI lv.2 defect tap ended the inspection (ADR-029), it removes that defect and reopens the inspection;
   - during an active inspection with no defects, it cancels the inspection (it no longer counts as a REWORK or B-GRADE pair);
   - after NO DEFECT (PSI lv.2), it cancels one pair per UNDO, back through the latest consecutive NO DEFECT taps, so a PSI who tapped too many can take back each extra one; a REWORK / B-GRADE start ends that run (ADR-021, repeatable since 10 Nov 2026). A NO DEFECT total set with the number pad (FR-09) is one step of that run: UNDO returns to the total before it ("Perubahan No Defect dibatalkan"), then continues with the steps before it (ADR-023);
   - otherwise it is disabled. UNDO never reaches an inspection that has already ended, and never changes an entered Qty Inspection (that is changed on Home, FR-15).
@@ -346,16 +351,20 @@ A separate web app at `/admin/` for the administrators, on a laptop or tablet br
 5. **Submissions (DataTable)**: list filtered by date, factory, cell, user, PO; open one with its findings and photos; export the filtered list to CSV; correct one (FR-17).
 6. **Admins**: add, reset password, deactivate; a Super Admin gives or removes the Super Admin role.
 7. **Audit log**: who changed what and when, for every admin action and every server command.
-8. **Delete** (Super Admin, every master table): a row that no submission or other master row uses is removed; a used row is **archived** instead (hidden from tablets and lists, still shown on old submissions, restorable). Submissions are never deleted (AC-14.4).
+8. **Delete** (Super Admin, every master table): a row that no submission or other master row uses is removed; a used row is **archived** instead (hidden from tablets and lists, still shown on old submissions, restorable).
+9. **SHAS** (ADR-028, Admin and Super Admin): import the PO → Service Identifier → file list (CSV/XLSX, dry run first; the real run replaces the whole mapping), upload the PDFs (≤ 20 MB each, matched by file name), replace or view a PDF, delete a document no PO uses.
 
 - AC-14.1 Every change to master data raises the master version, so tablets receive it within 30 minutes (AC-13.2) while open.
 - AC-14.2 A deactivated or archived user, cell, PO, area, CTQ or defect no longer appears on tablets but stays on past submissions (they hold a snapshot).
 - AC-14.3 An import with any invalid row applies nothing; the report lists every invalid row.
-- AC-14.4 The Submissions list has no delete or void action. A submission is changed only by a correction (FR-17), which adds a revision and keeps the original (amended 19 Nov 2026, ADR-024).
+- AC-14.4 Admin and Super Admin can remove a submission from its detail after confirming and entering a reason. It is excluded from the list, detail, photos, revisions and reports. The original data and audit trail are retained. Corrections add a revision (FR-17).
 - AC-14.5 An Admin without the Super Admin role cannot edit codes, delete, restore or change roles (`403`), and does not see those buttons (ADR-026).
 - AC-14.6 Before a delete the admin app says whether the row will be removed or archived and why ("dipakai oleh N submission").
 - AC-14.7 There is always at least one active Super Admin; nobody removes their own role.
 - AC-14.8 Old submissions keep showing their old defects; reports also show each old defect as its mapped FTW defect (legacy map, ADR-026).
+- AC-14.9 A SHAS import with any invalid row (empty field, one PO with two Service Identifiers, one Service Identifier with two file names) applies nothing; the dry run reports new, changed, removed and unchanged POs. Applied, the mapping equals the file.
+- AC-14.10 A PDF upload refuses a file that is not a PDF, is larger than 20 MB or matches no Service Identifier of the mapping, and names each refused file; the other files of the same upload are stored.
+- AC-14.11 A SHAS document that a PO still uses cannot be deleted; every SHAS import, upload and delete writes one audit-log row.
 
 ### FR-17 Correcting a submission (M) — added 19 Nov 2026, ADR-024
 
@@ -373,6 +382,21 @@ An administrator corrects a submitted PO in the admin app (doc 05 §20.3, A1c). 
 - AC-17.6 While a sent submission is still on the tablet (7 days after sending), the tablet receives its newest correction within 30 minutes while the app is open and online; Pengaturan → Pengiriman shows "Dikoreksi admin" with the time and the reason, and the exports follow AC-12.5. Home and the open session never change because of a correction.
 - AC-17.7 A resend of the original by the tablet is still answered as already written; a correction never makes a tablet item Gagal.
 
+### FR-18 SHAS of the PO (M) — added 1 Dec 2026, ADR-028
+
+Every PO belongs to a customer (Service Identifier) whose SHAS is a PDF. The PSI reads it on the tablet while inspecting.
+
+1. The Home info strip shows **LIHAT SHAS** for the selected PO, next to PO PARTIAL.
+2. LIHAT SHAS opens a full-screen viewer in the app (doc 05 S10) with the file name, the page number, buttons for the previous and next page and for zoom, and a close button. No keyboard.
+3. When a PO is added to the PO list while online, and at every master-data check, the tablet downloads the SHAS of the POs in the PSI's list, so it can be read offline.
+
+- AC-18.1 Both PSI levels see LIHAT SHAS.
+- AC-18.2 A PO whose SHAS was downloaded opens it offline.
+- AC-18.3 A PO without SHAS (no mapping, or no PDF uploaded yet) shows LIHAT SHAS disabled with "SHAS belum tersedia untuk PO ini."; offline without a downloaded copy it shows "SHAS belum diunduh. Sambungkan Wi-Fi."
+- AC-18.4 When an admin replaces a PDF, the tablet shows the new one after its next check while online (at most 30 minutes while the app is open).
+- AC-18.5 Opening, paging and closing the viewer record nothing in the session and never delay a tap.
+- AC-18.6 A PDF shared by several POs is stored once on the tablet and removed when no PO in a PO list on the tablet uses it.
+
 ## 7. Business rules
 
 | ID | Rule |
@@ -383,7 +407,7 @@ An administrator corrects a submitted PO in the admin app (doc 05 §20.3, A1c). 
 | BR-04 | For PSI lv.2, every defect with a finding must have one photo before SUBMIT PO or either export. PSI lv.1 takes no photos. Only new PSI lv.2 payloads carry `photoRule: 'ALL'`; PSI lv.1 payloads carry none; older sealed payloads without it retain the Top 5 rule (ADR-022, doc 04). |
 | BR-05 | Only one inspection can be active per PO at a time. REWORK and B-GRADE are disabled while one is active. |
 | BR-06 | A sealed session is written at most once. Its UUID identifies it across retries. |
-| BR-07 | Submissions are immutable. Nobody changes, deletes or voids a stored submission or revision; the database rejects every UPDATE and DELETE. An admin corrects a submission only by adding a revision (FR-17, ADR-024); reports use the newest revision, and the original stays readable. |
+| BR-07 | Stored submission and revision rows are immutable. Corrections add a revision (FR-17, ADR-024). An admin removal adds a separate deletion marker and audit entry (AC-14.4). Reports use the newest revision of each active submission. |
 | BR-08 | A level of the drill-down with exactly one option (sub-area or family) is selected automatically and skipped by BACK. |
 | BR-09 | Sessions and the PO list belong to one user on one tablet, in one factory and cell (AC-02.3, AC-02.4). |
 | BR-10 | PSI lv.2 (ADR-021): at least 1 pair counted and at most the partial quantity, otherwise Qty Order; the taps that add a pair stop there (FR-06), and the API checks the maximum on its own. PSI lv.1 — valid Qty Inspection (ADR-019): a whole number, at least 1, at least the session's Qty Defect, and at most the PO's partial quantity when PO PARTIAL is set, otherwise its Qty Order. When Qty Defect is above that maximum, no value is valid. A session is submitted only with a valid Qty Inspection; the API checks the same rules on its own (doc 04 §4.2). |
@@ -399,7 +423,7 @@ Detailed tables are in doc 02 (Data Design v2.3). In short, per Submit PO:
 | `submission_findings` | 1 per area + sub-area + defect + inspection type | Defect ID and name, area, sub-area, family, inspection type, classification, quantity |
 | `submission_photos` | 0–98 | One per defect with a finding for PSI lv.2: object key, SHA-256, size; the JPEG itself is in the photo store |
 
-Master data (`psi_users`, `factories`, `cells`, `pos`, `defects`, `areas`, `sub_areas`, `families`, `area_map`, `legacy_defect_map`) is kept by admins (FR-14); the tablets read it through the API.
+Master data (`psi_users`, `factories`, `cells`, `pos`, `defects`, `areas`, `sub_areas`, `families`, `area_map`, `legacy_defect_map`) is kept by admins (FR-14); the tablets read it through the API. The SHAS mapping (`po_shas_map`, `shas_documents`) is kept by admins too; its PDFs are in the photo store (ADR-028).
 
 ## 9. Non-functional requirements
 
@@ -468,6 +492,8 @@ Master data (`psi_users`, `factories`, `cells`, `pos`, `defects`, `areas`, `sub_
 | Super Admin | Admin role with full master editing, delete and restore (ADR-026) |
 | Legacy map | Link from each old defect D### to one FTW defect, for reports over old and new submissions (ADR-026) |
 | Soiling area | Where on the shoe a contamination or over-cement defect was found (TOE CAP, SIDE WALL, …), chosen in a modal; master data per sub-area and CTQ (ADR-027) |
+| SHAS | A customer's PDF document, one per Service Identifier, viewed per PO on the tablet (FR-18, ADR-028) |
+| Service Identifier | The customer code that links a PO to its SHAS (`600000`, `IT33`) |
 | Outbox | Sealed sessions waiting on the tablet to be sent |
 | Admin | Person who maintains master data and reads submissions, through the admin web app |
 | Photo store | Where the JPEG photos are kept; the database holds only their keys |

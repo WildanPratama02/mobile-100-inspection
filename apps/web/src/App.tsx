@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createApiSources } from './api/apiSources';
 import { DataSourcesContext, useDataSources } from './app/dataSources';
+import { useOnline } from './app/useOnline';
+import { balanceChecking, usePoInspectionHistory } from './data/poInspectionHistory';
 import './app/app.css';
 import { useApplyUpdateWhenIdle } from './app/appUpdate';
 import { MappingContext, mappingOf } from './app/mapping';
@@ -10,6 +12,8 @@ import { useWakeLock } from './app/useWakeLock';
 import type { DataSources } from './data/sources';
 import { createCorrectionChecker } from './outbox/corrections';
 import { createOutboxSender } from './outbox/sender';
+import { createShasChecker } from './shas/shasChecker';
+import { ShasContext, useShasCheckLoop, useShasContext } from './shas/useShas';
 import {
   CorrectionCheckerContext,
   OutboxSenderContext,
@@ -64,14 +68,33 @@ export function App({ store, sources }: AppProps) {
       }),
     [appStore],
   );
+  // SHAS of the listed POs (ADR-028, doc 03 §4.12); `shasVersion` makes Home read what the check stored.
+  const [shasVersion, setShasVersion] = useState(0);
+  const shasChecker = useMemo(
+    () =>
+      createShasChecker({
+        db: appStore.db,
+        deviceKey: () => appStore.getState().deviceKey,
+        token: () => appStore.getState().auth?.token ?? null,
+        pos: () => appStore.getState().pos.map((p) => p.po),
+        onChange: () => setShasVersion((v) => v + 1),
+      }),
+    [appStore],
+  );
+  const shas = useMemo(
+    () => ({ checker: shasChecker, version: shasVersion }),
+    [shasChecker, shasVersion],
+  );
   return (
     <DataSourcesContext.Provider value={dataSources}>
       <AppStoreContext.Provider value={appStore}>
         <OutboxSenderContext.Provider value={sender}>
           <CorrectionCheckerContext.Provider value={checker}>
-            <ToastProvider>
-              <Screens />
-            </ToastProvider>
+            <ShasContext.Provider value={shas}>
+              <ToastProvider>
+                <Screens />
+              </ToastProvider>
+            </ShasContext.Provider>
           </CorrectionCheckerContext.Provider>
         </OutboxSenderContext.Provider>
       </AppStoreContext.Provider>
@@ -88,6 +111,7 @@ function Screens() {
   const store = useAppStoreApi();
   const sources = useDataSources();
   const [onSetup] = useState(() => window.location.pathname === SETUP_PATH);
+  const [storageFailed, setStorageFailed] = useState(false);
   const status = useAppStore((s) => s.status);
   const deviceKey = useAppStore((s) => s.deviceKey);
   const auth = useAppStore((s) => s.auth);
@@ -96,6 +120,23 @@ function Screens() {
   const masterDataProblem = useAppStore((s) => s.masterDataProblem);
   const screen = useAppStore((s) => s.view.screen);
   const po = useAppStore(selectedPo);
+  const online = useOnline();
+  const outbox = useAppStore((s) => s.outbox);
+  const corrections = useAppStore((s) => s.corrections);
+  const sent = outbox
+    .filter((item) => item.po === po?.po && item.state === 'sent')
+    .map((item) => item.submissionUuid)
+    .join(',');
+  const revisions = Object.values(corrections)
+    .map((item) => `${item.submissionUuid}:${item.revisionNo}`)
+    .join(',');
+  const inspectionHistory = usePoInspectionHistory(
+    store.db,
+    auth ? po?.po : undefined,
+    sources.pos.inspectionHistory,
+    online,
+    `${sent}|${revisions}|${screen}`,
+  );
   const inspecting = useAppStore((s) =>
     Object.values(s.sessions).some((session) => session.state.active),
   );
@@ -114,22 +155,53 @@ function Screens() {
     !onSetup && status === 'ready' && deviceKey !== null,
   );
   useFailedOutboxToast();
+  const listedPos = useAppStore((s) => s.pos.map((p) => p.po).join(','));
+  useShasCheckLoop(
+    useShasContext().checker,
+    !onSetup && status === 'ready' && deviceKey !== null && auth !== null,
+    `${auth?.username ?? ''}|${auth?.cell ?? ''}|${listedPos}`,
+  );
 
-  useEffect(() => {
+  const hydrate = useCallback(() => {
     // Restore the device key and the logged-in PSI's POs, sessions and screen from IndexedDB (doc 03 §4.3).
-    store.getState().hydrate().catch(console.error);
+    store
+      .getState()
+      .hydrate()
+      .catch((error: unknown) => {
+        console.error(error);
+        setStorageFailed(true);
+      });
   }, [store]);
+  useEffect(hydrate, [hydrate]);
 
   if (onSetup) return <SetupScreen />;
-  if (status === 'loading') return <main className="app-screen" />;
+  if (status === 'loading') {
+    return (
+      <StartScreen
+        failed={storageFailed}
+        problem="LOCAL_DATA_UNAVAILABLE"
+        onRetry={() => {
+          setStorageFailed(false);
+          hydrate();
+        }}
+      />
+    );
+  }
   if (!deviceKey) return <NotRegisteredScreen />;
   return (
     <MappingContext.Provider value={mapping}>
       {auth && screen === 'defect' && po ? (
         // The Defect screen needs a selected PO (doc 05 §11); without one the PSI is back on Home.
-        <DefectScreen po={po} />
+        <DefectScreen
+          po={po}
+          balance={balanceChecking(po.po, po.orderQty, inspectionHistory, outbox, corrections)}
+        />
       ) : auth ? (
-        <HomeScreen auth={auth} />
+        <HomeScreen
+          auth={auth}
+          inspectionHistory={inspectionHistory}
+          fetchInspectionHistory={sources.pos.inspectionHistory}
+        />
       ) : masterData ? (
         <LoginScreen data={masterData} />
       ) : (

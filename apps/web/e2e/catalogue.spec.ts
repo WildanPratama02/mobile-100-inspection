@@ -180,18 +180,29 @@ test('soiling area modal: two soiling areas are two findings, BATAL records noth
 
   await row(page, '340.01').click();
   await expect(soiling).toContainText('Pilih area soiling');
-  // Contamination at UPPER APPEARANCE: nine soiling areas, LACE among them.
-  await expect(
-    soiling.getByRole('group', { name: 'Area soiling' }).getByRole('button'),
-  ).toHaveCount(9);
+  await expect(soiling.getByRole('group', { name: 'Area soiling' }).getByRole('button')).toHaveText(
+    [
+      'TOE CAP',
+      'VAMP',
+      'EYESTAY',
+      '3 STRIPE',
+      'TONGUE',
+      'COLLAR',
+      'HEEL',
+      'QUARTER',
+      'LACE',
+      'OVERLAY',
+      'MUDGUARD',
+    ],
+  );
   expect(await undersized(page)).toEqual([]);
   await soiling.getByRole('button', { name: 'TOE CAP', exact: true }).click();
   await expect(soiling).toBeHidden();
   await row(page, '340.01').click();
-  await soiling.getByRole('button', { name: 'VAMP', exact: true }).click();
+  await soiling.getByRole('button', { name: 'OVERLAY', exact: true }).click();
   await expect(history).toHaveCount(2);
   await expect(history.nth(0)).toContainText('UPPER › UPPER APPEARANCE · TOE CAP');
-  await expect(history.nth(1)).toContainText('UPPER › UPPER APPEARANCE · VAMP');
+  await expect(history.nth(1)).toContainText('UPPER › UPPER APPEARANCE · OVERLAY');
   await expect(row(page, '340.01')).toContainText('2');
 
   // BATAL records nothing.
@@ -206,7 +217,7 @@ test('soiling area modal: two soiling areas are two findings, BATAL records noth
   await setQtyInspection(page, 2);
   const all = page.getByRole('region', { name: 'ALL DEFECT' });
   await expect(all).toContainText('CONTAMINATION (Stains, printing mark) — TOE CAP');
-  await expect(all).toContainText('CONTAMINATION (Stains, printing mark) — VAMP');
+  await expect(all).toContainText('CONTAMINATION (Stains, printing mark) — OVERLAY');
   await page.getByRole('button', { name: 'SUBMIT PO', exact: true }).click();
   await page
     .getByRole('dialog', { name: 'Submit PO', exact: true })
@@ -227,6 +238,35 @@ test('soiling area modal: two soiling areas are two findings, BATAL records noth
     )
     .toEqual([
       { soiling_area_id: 'S05', soiling_area_name: 'TOE CAP', qty: 1 },
-      { soiling_area_id: 'S06', soiling_area_name: 'VAMP', qty: 1 },
+      { soiling_area_id: 'S19', soiling_area_name: 'OVERLAY', qty: 1 },
     ]);
+});
+
+test('Bottom offers Midsole and Outsole for contamination and over cement', async ({ page }) => {
+  await switchCatalogue(page);
+  await start(page);
+  await page
+    .getByRole('group', { name: 'Pilih area sepatu' })
+    .getByRole('button', { name: /^400 BOTTOM/ })
+    .click();
+
+  await row(page, '400.01').click();
+  const contamination = page.getByRole('dialog', {
+    name: /BOTTOM AND STOCKFITTING : CONTAMINATION/,
+  });
+  await expect(
+    contamination.getByRole('group', { name: 'Area soiling' }).getByRole('button'),
+  ).toHaveText(['SIDE WALL', 'ARIANCE STITCHING', 'MIDSOLE', 'OUTSOLE']);
+  await contamination.getByRole('button', { name: 'OUTSOLE', exact: true }).click();
+
+  await row(page, '400.03').click();
+  const overCement = page.getByRole('dialog', { name: /BOTTOM AND STOCKFITTING : OVER CEMENTING/ });
+  await expect(
+    overCement.getByRole('group', { name: 'Area soiling' }).getByRole('button'),
+  ).toHaveText(['SIDE WALL', 'MIDSOLE', 'OUTSOLE']);
+  await overCement.getByRole('button', { name: 'MIDSOLE', exact: true }).click();
+
+  const history = page.getByRole('region', { name: 'Riwayat defect' }).getByRole('listitem');
+  await expect(history.nth(0)).toContainText('OUTSOLE');
+  await expect(history.nth(1)).toContainText('MIDSOLE');
 });

@@ -14,11 +14,12 @@ export type Route =
   | { name: 'factories' }
   | { name: 'pos' }
   | { name: 'defects' }
+  | { name: 'shas' }
   | { name: 'admins' }
   | { name: 'audit-log' }
   | { name: 'not-found' };
 
-const PAGES = ['psi-users', 'factories', 'pos', 'defects', 'admins', 'audit-log'] as const;
+const PAGES = ['psi-users', 'factories', 'pos', 'defects', 'shas', 'admins', 'audit-log'] as const;
 
 /** `/admin/pos` → `{ name: 'pos' }`; a path outside the app or unknown → `not-found`. */
 export function parseRoute(pathname: string): Route {

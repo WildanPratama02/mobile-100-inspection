@@ -16,6 +16,7 @@ import { LoggingModule } from './logging/logging.module';
 import { MasterDataModule } from './master-data/master-data.module';
 import { PhotoStoreModule } from './photos/photo-store.module';
 import { PoModule } from './pos/po.module';
+import { ShasModule } from './shas/shas.module';
 import { SubmissionsModule } from './submissions/submissions.module';
 import {
   ADMIN_PHOTO_RATE_LIMIT,
@@ -48,6 +49,8 @@ export class AppModule {
         AuthModule,
         PoModule,
         SubmissionsModule,
+        // Before AdminModule: DELETE /admin/shas/{id} must not reach the generic DELETE /admin/:entity/:id.
+        ShasModule,
         AdminModule,
       ],
       // Global guards run in this order: which device it is, its rate budget, then the PSI's token (doc 03 §5.1, §5.6),

@@ -75,6 +75,21 @@ function logoutViaMenu() {
 }
 
 describe('start (AC-01.4)', () => {
+  it('offers RETRY if the saved tablet state cannot be read and leaves the saved device key intact', async () => {
+    const store = openStore();
+    vi.spyOn(store.getState(), 'hydrate').mockRejectedValueOnce(new Error('IndexedDB unavailable'));
+    openApp(createFixtureSources(), store);
+
+    expect(
+      await screen.findByText(
+        'Data inspeksi di tablet belum bisa dibuka. Tekan RETRY untuk mencoba lagi.',
+      ),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'RETRY' }));
+    expect(await screen.findByRole('heading', { name: 'Login PSI' })).toBeVisible();
+    expect(store.getState().deviceKey).toBe('kunci-uji');
+  });
+
   it('says the data could not be loaded and offers RETRY, never an empty name list', async () => {
     let fail = true;
     const fixtures = createFixtureSources();
@@ -301,16 +316,17 @@ describe('a new app version (doc 03 §4.8)', () => {
     await act(async () => {
       await store.getState().addPo(PO, null);
       await store.getState().tap(PO.po, { type: 'START', inspection: 'REWORK' });
-      // END INSPECTION needs a finding in the inspection (AC-06.3).
-      await store.getState().tap(PO.po, {
-        type: 'DEFECT',
-        entry: { areaId: 'A01', subAreaId: 'S01', familyId: 'F01', defectId: 'D001' },
-      });
     });
     needRefresh();
     expect(update).not.toHaveBeenCalled();
 
-    await act(() => store.getState().tap(PO.po, { type: 'END' }));
+    // PSI lv.2: the defect tap ends the inspection (ADR-029).
+    await act(() =>
+      store.getState().tap(PO.po, {
+        type: 'DEFECT',
+        entry: { areaId: 'A01', subAreaId: 'S01', familyId: 'F01', defectId: 'D001' },
+      }),
+    );
     expect(update).toHaveBeenCalledOnce();
     needRefresh();
     expect(update).toHaveBeenCalledOnce();

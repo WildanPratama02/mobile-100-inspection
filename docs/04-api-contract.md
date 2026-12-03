@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Version | 2.6 — 28 Nov 2026 (ADR-027): `soilingAreas` and `soilingMap` in `/master-data` (§3.2), `soilingAreaId` of a finding (§4.1, §4.2), soiling admin endpoints (§8.2). 2.5 — 28 Nov 2026 (ADR-026): adidas CTQ / FTW catalogue in `/master-data` (§3.2) and in the IDs of a finding (§4.2), `FORBIDDEN`, admin editing with roles, layered delete, archive and restore, legacy map, catalogue import options (§8.2). 2.4 — 19 Nov 2026 (ADR-024): admin corrections as revisions (§8, §8.1), the tablet reads corrections of its own submissions (§3, §3.4), `REVISION_CONFLICT`, A20. 2.3 — 30 Oct 2026 (ADR-022): `counts.reworkApproved`, `photoRule`, per-defect photos, 100 MB body limit, admin detail and CSV fields. v2.2 — 29 Oct 2026: PSI lv.2 sends `counts.noDefect` again (tapped counts, ADR-021); tapped counts above the partial quantity / `ORDER QTY` are refused (§4.1, §4.2 rule 3, A18). 2.1 — 27 Oct 2026: `counts.qtyInspection` entered by the PSI, `noDefect` only for sessions sealed before the update (ADR-019, §4.1, §4.2, A17). v2.0 — 20 Oct 2026, rewritten for ADR-018 (PostgreSQL and object storage). v1.x (Google Sheets) is superseded |
-| Date | 28 Nov 2026 |
+| Version | 2.7 — 1 Dec 2026 (ADR-028): SHAS of a PO for the tablet (§3, §3.5), `SHAS_NOT_FOUND`, SHAS limits (§7), SHAS admin endpoints (§8.3), A21. 2.6 — 28 Nov 2026 (ADR-027): `soilingAreas` and `soilingMap` in `/master-data` (§3.2), `soilingAreaId` of a finding (§4.1, §4.2), soiling admin endpoints (§8.2). 2.5 — 28 Nov 2026 (ADR-026): adidas CTQ / FTW catalogue in `/master-data` (§3.2) and in the IDs of a finding (§4.2), `FORBIDDEN`, admin editing with roles, layered delete, archive and restore, legacy map, catalogue import options (§8.2). 2.4 — 19 Nov 2026 (ADR-024): admin corrections as revisions (§8, §8.1), the tablet reads corrections of its own submissions (§3, §3.4), `REVISION_CONFLICT`, A20. 2.3 — 30 Oct 2026 (ADR-022): `counts.reworkApproved`, `photoRule`, per-defect photos, 100 MB body limit, admin detail and CSV fields. v2.2 — 29 Oct 2026: PSI lv.2 sends `counts.noDefect` again (tapped counts, ADR-021); tapped counts above the partial quantity / `ORDER QTY` are refused (§4.1, §4.2 rule 3, A18). 2.1 — 27 Oct 2026: `counts.qtyInspection` entered by the PSI, `noDefect` only for sessions sealed before the update (ADR-019, §4.1, §4.2, A17). v2.0 — 20 Oct 2026, rewritten for ADR-018 (PostgreSQL and object storage). v1.x (Google Sheets) is superseded |
+| Date | 1 Dec 2026 |
 | Machine-readable spec | [`04-openapi.yaml`](04-openapi.yaml) (OpenAPI 3.1) |
-| Related | [01 PRD](01-prd.md) FR-01, FR-03, FR-11, FR-13, FR-14, FR-16, FR-17; [02 Data Design](02-data-design.md); [07 Decision Log](07-decision-log.md) ADR-006, 008, 013, 014, 018, 019, 021, 022, 023, 024, 026 |
+| Related | [01 PRD](01-prd.md) FR-01, FR-03, FR-11, FR-13, FR-14, FR-16, FR-17, FR-18; [02 Data Design](02-data-design.md); [07 Decision Log](07-decision-log.md) ADR-006, 008, 013, 014, 018, 019, 021, 022, 023, 024, 026, 027, 028 |
 
 This document explains the rules behind the OpenAPI file: who may call what, what the API checks, and how the tablet must react to each answer. Where the two disagree, `04-openapi.yaml` is corrected to match this text. Two audiences use the API: the **tablet app** (§2–§7) and the **admin web app** (§8).
 
@@ -43,6 +43,8 @@ This document explains the rules behind the OpenAPI file: who may call what, wha
 | `GET /master-data` | device | Users, factories/cells, areas, families, defects, area map, with ETag | FR-13 |
 | `GET /pos?q=&limit=` | both | PO search, ≥ 3 characters, ≤ 20 results | FR-03 |
 | `GET /pos/{po}` | both | One PO | FR-03 |
+| `GET /pos/{po}/shas` | both | The SHAS of a PO: Service Identifier, file name, SHA-256, size (§3.5) | FR-18 |
+| `GET /shas/{serviceIdentifier}` | both | The SHAS PDF (§3.5) | FR-18 |
 | `POST /submissions` | both | Submit a sealed session with its photos | FR-11 |
 | `GET /submissions/corrections?ids=` | both | Newest admin correction of the token's own submissions (§3.4) | FR-17 |
 | `GET /submissions/{id}/corrections/{revisionNo}/photos/{defectId}` | both | One photo of that correction (§3.4) | FR-17 |
@@ -74,6 +76,14 @@ Case-insensitive substring match on `po`, `article` and `model` using the trigra
 `GET /submissions/corrections?ids=<uuid>,<uuid>,…` takes up to 50 submission UUIDs (the tablet's sent outbox items of one author) and answers `200 { items: [...] }` with one entry per UUID that has at least one revision **and** whose original `username` is the token's `sub`. Every other UUID (unknown, not corrected, another PSI's) is simply absent, so the answer never tells whether another PSI's submission exists. More than 50 ids or a malformed id is `422 VALIDATION_FAILED`. Each entry: `submissionUuid`, `revisionNo`, `correctedAt`, `reason`, `submission` (the effective version: `displayNo`, `sealedAt`, `inspectionDate`, `user` {`username`, `level`}, `factory`, `cell`, `po`, `article`, `model`, `destination`, `orderQty`, `partial`, `countingRule`, `photoRule`, `counts`, `findings` with `familyId`, `defectName` and `severity`, `totals`) and `photos` [{`defectId`, `sha256`, `sizeBytes`}].
 
 `GET /submissions/{id}/corrections/{revisionNo}/photos/{defectId}` streams that photo (`image/jpeg`, `Cache-Control: private, no-store`) under the same ownership rule; anything else, including a revision that is no longer the newest, is `404 NOT_FOUND`. The tablet fetches only photos whose `sha256` it does not hold yet. Both endpoints count towards the device's rate limit (§7) and change nothing.
+
+### 3.5 SHAS of a PO (ADR-028)
+
+`GET /pos/{po}/shas` takes the exact PO number (URL-encoded, as `GET /pos/{po}`) and answers `200` with `{ po, serviceIdentifier, fileName, sha256, sizeBytes, uploadedAt }` (`sha256` in lower-case hex) when `po_shas_map` maps the PO **and** its document has a PDF. Otherwise `404 SHAS_NOT_FOUND`, both for an unmapped PO and for a document without PDF; the PO master is not consulted (doc 02 §3.8). The answer carries `Cache-Control: no-store`.
+
+`GET /shas/{serviceIdentifier}` streams the stored PDF as `application/pdf` with `Content-Length`, `ETag: "<sha256 hex>"` and `Cache-Control: private, no-store`; `If-None-Match` with the current SHA-256 answers `304`. An unknown Service Identifier or one without PDF is `404 SHAS_NOT_FOUND`; a store error `503 PHOTO_STORE_UNAVAILABLE`, a database error `503 DB_UNAVAILABLE`. Any PSI may read any SHAS: it is reference material, not PSI data.
+
+The tablet asks for the POs of the logged-in PSI's list at the master-data check (doc 03 §4.12), one request per PO, and downloads only a PDF whose SHA-256 it does not hold. Both endpoints count towards the device's rate limit (§7) and change nothing.
 
 ## 4. Submitting a session
 
@@ -205,6 +215,7 @@ The request timeout on the tablet is 60 seconds (weak Wi-Fi, up to 109 photos fo
 | `PHOTO_STORE_UNAVAILABLE` | 503 | yes | — (shown as Menunggu koneksi) |
 | `INTERNAL` | 500 | yes | Terjadi kesalahan server. Data tetap tersimpan di tablet. |
 | `NOT_FOUND` | 404 | no | — (a correction photo that is not the tablet's or no longer current; the tablet asks for the corrections again) |
+| `SHAS_NOT_FOUND` | 404 | no | SHAS belum tersedia untuk PO ini. (the tablet shows its own text, doc 05 §15) |
 
 Admin-only codes (§8): `ADMIN_AUTH_REQUIRED` 401, `ADMIN_LOGIN_FAILED` 401, `ADMIN_LOCKED` 423, `NOT_FOUND` 404, `CONFLICT` 409 (duplicate natural key, or a revision id repeated with other bytes), `REVISION_CONFLICT` 409 (another admin saved a correction of this submission first: "Submission ini baru saja dikoreksi admin lain. Muat ulang lalu ulangi koreksi."), `IMPORT_INVALID` 422 (with a row-level `errors` list), `FORBIDDEN` 403 (the action needs the `super_admin` role, ADR-026: "Hanya Super Admin yang dapat melakukan ini."), `IN_USE` 409 (an ID change of a row in use, or removing the last active super_admin; the `detail` names the reason).
 
@@ -220,6 +231,9 @@ Admin-only codes (§8): `ADMIN_AUTH_REQUIRED` 401, `ADMIN_LOGIN_FAILED` 401, `AD
 | Admin login | 5 failures → 10 min lock |
 | `GET /pos` results | 20 |
 | `GET /submissions/corrections` ids | 50 |
+| SHAS PDF | `%PDF-` signature, 1 byte … 20 MB (20,971,520 bytes) |
+| SHAS upload request (admin) | up to 10 PDF files, 100 MB in all |
+| SHAS import file (admin) | CSV/XLSX ≤ 20 MB |
 | Correction request (admin) | as a submission: 100 MB, up to 2000 distinct finding-defect photos + 1 JSON part, photo ≤ 1 MB; reason 10–500 characters |
 
 ## 8. Admin API
@@ -244,6 +258,7 @@ Used only by the admin web app (doc 05 §20), in a desktop browser. Cookie auth 
 | `GET /admin/submissions/export.csv?…` | The list's filters, one row per submission, with the Top 5 as columns (§10 A14) |
 | `GET/POST/PATCH /admin/admins` | List, add, deactivate, reactivate, reset a password (§10 A15) |
 | `GET /admin/audit-log?from=&to=&actor=&page=` | Read-only, 50 per page, newest first (§10 A16) |
+| `/admin/shas…` | SHAS mapping and PDFs, Admin and Super Admin (§8.3, ADR-028) |
 
 ### 8.2 Super Admin: editing, delete, archive, restore (ADR-026)
 
@@ -261,7 +276,20 @@ Every endpoint below needs `role = super_admin`; an `admin` gets `403 FORBIDDEN`
 
 `GET /admin/me` returns `role`. ADR-027: `soiling-areas` (`GET/POST/PATCH /admin/soiling-areas`) and `soiling-map` (`GET/POST/PATCH /admin/soiling-map`) are master entities too, with the same usage, delete, archive and restore (`GET /admin/area-map` carries both lists as `soilingAreas` and `soilingMap`, so A5 and the correction form need no extra request); a correction finding may carry `soilingAreaId`, checked as in §4.2 rule 5a; the submission detail and CSV carry each finding's `soilingAreaId` and `soilingAreaName`. Defects carry `description`, `severity` (nullable), `ctqCode`, `ctqCategory`; the submission detail and the CSV carry each finding's `defectDescription` and the catalogue columns of doc 02 §8. Each change writes one `audit_log` row and bumps `master_version` when tablets download the entity.
 
-No admin endpoint deletes, voids or updates a submission (AC-14.4): a correction only adds a revision (§8.1), and the database refuses an UPDATE or DELETE anyway (doc 02 §4.1, §4.4). Reading a submission, a photo or the export writes no `audit_log` row; the log records changes.
+Admin and Super Admin can call `DELETE /admin/submissions/{id}` with `X-Requested-With: m100-admin` and a JSON `reason` (1–2000 characters after trimming). It returns `204` for a newly removed submission or a retry, `404` for an unknown ID, and `422` for an invalid reason. A removal records a deletion marker and one `submission.delete` audit entry in the same transaction. The submission is excluded from reports and its detail, revisions and photo endpoints return `404`. The original rows and their idempotency keys are retained.
+
+### 8.3 SHAS (ADR-028)
+
+Every endpoint needs an admin session, `admin` or `super_admin`; state changes need `X-Requested-With: m100-admin`. None changes `master_version`.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /admin/shas?q=&missing=` | The documents: `serviceIdentifier`, `fileName`, `poCount`, `hasPdf`, `sizeBytes`, `sha256`, `uploadedAt`, `uploadedBy`; `q` matches Service Identifier or file name (ignoring case), `missing=true` only those without PDF; ordered by Service Identifier; plus `totals` { `pos`, `documents`, `withPdf` } |
+| `GET /admin/shas/pos?q=` | PO lookup: mapped POs containing `q` (≥ 3 characters, ignoring case), ≤ 50, each with `serviceIdentifier`, `fileName`, `hasPdf` |
+| `POST /admin/shas/import?dryRun=true\|false` | Multipart part `file` (CSV/XLSX ≤ 20 MB). Validation and counts as doc 02 §5.2 (`TIDAK ADA DI SHAS` rows counted as `noShas`, not mapped; a file without data rows is `422 IMPORT_INVALID`, also as a dry run); the dry run answers `200 { counts, errors }`; applying with any error is `422 IMPORT_INVALID` and writes nothing; applied, `200 { counts }` |
+| `POST /admin/shas/files` | Multipart: 1–10 parts `file` (PDF, ≤ 20 MB each, ≤ 100 MB in all) and an optional field `serviceIdentifier` (only with exactly one file). Each file is matched and stored as doc 02 §5.2; the answer is `200 { results: [{ fileName, serviceIdentifier?, status: 'uploaded' \| 'unchanged' \| 'error', code?, detail? }] }`, in the order sent; one file's error does not stop the others. Codes: `NOT_PDF`, `TOO_LARGE`, `NO_MATCH` ("File tidak cocok dengan Service Identifier di mapping."). More than 10 files or 100 MB is `413 PAYLOAD_TOO_LARGE` and stores nothing |
+| `GET /admin/shas/{serviceIdentifier}/file` | The PDF, `application/pdf`, `Content-Disposition: inline; filename*=UTF-8''<file name>`, `Cache-Control: private, no-store`; `404 NOT_FOUND` without PDF |
+| `DELETE /admin/shas/{serviceIdentifier}` | Deletes a document no PO uses (`200`); used: `409 IN_USE` with the number of POs; unknown: `404` |
 
 ### 8.1 Correcting a submission (ADR-024)
 
@@ -312,6 +340,7 @@ A tablet resend of the original (§4.3) still compares with the original's `payl
 | A14 | (23 Oct 2026, product owner, T3b.3) The CSV export: UTF-8 with a BOM, `,` between fields, CRLF, RFC 4180 quoting, one header row; the columns of `v_submissions` (`display_no` as `M100-000123`, `sealed_at` in WIB) and `top<n>_defect_id`, `top<n>_defect_name`, `top<n>_qty` for n = 1…5. Raw numbers: no thousands separator, a dot for decimals, `rft` and `defect_rate` as the stored fractions (`0.60000`). Text typed by people that starts with `=`, `+`, `-`, `@`, a tab or CR gets a leading `'` (CSV injection). ADR-022 adds `qty_rework_approved` (empty for legacy NULL) and `photo_rule` (ALL / TOP5, empty for PSI lv.1 and existing PSI lv.2 rows with NULL); `qty_rework` remains INSPECTION REWORK QTY. The column list is in `04-openapi.yaml`. |
 | A15 | (23 Oct 2026, product owner, T3b.3) `PATCH /admin/admins/{id}` takes either `{ password }` (a reset, which also clears a lock) or `{ active }`, one change per request. A deactivated admin may be reactivated, audited like any change. Deactivating yourself or the last active admin is `422` with `errors[].code` `SELF` / `LAST_ACTIVE_ADMIN`; a taken username is `409 CONFLICT`; a password under 10 characters `422` (`PASSWORD_TOO_SHORT`). The list never carries a password hash. |
 | A16 | (23 Oct 2026, product owner, T3b.3) `GET /admin/audit-log`: `from` / `to` inclusive WIB days of `at`, `actor` exact (`admin:<name>`, `script:<name>`, `system`), newest first, 50 per page, `{ total, page, pageSize, items }`. The admin app renders the summary from `details`. |
+| A21 | (1 Dec 2026, product owner, ADR-028) The tablet reads the SHAS of a PO with `GET /pos/{po}/shas` and the PDF with `GET /shas/{serviceIdentifier}` (§3.5); the SHAS is not part of `/master-data` because the mapping is large (5,540 POs) and changes apart from the master data. Admins import the mapping (replacing it whole) and upload PDFs under §8.3. New endpoints only, so it stays in `/v1`. |
 | A20 | (19 Nov 2026, product owner, ADR-024) Admins correct a submission with `POST /admin/submissions/{id}/revisions` (§8.1): a complete new version with a reason, never an UPDATE; the level, counting rule and photo rule stay the original's; a changed PO takes its snapshot from the PO master. Every read (list, detail, CSV, views) shows the effective version; `revision=<n>` and `/revisions` show the history. The tablet reads the newest correction of its own submissions and its photos (§3.4). New endpoints and fields only, so it stays in `/v1`. |
 | A19 | (30 Oct 2026, ADR-022) New sessions at both levels send `counts.reworkApproved` (empty input → 0); only PSI lv.2 payloads carry `photoRule: 'ALL'`, and PSI lv.1 payloads carry none; the API independently checks BR-11 and every defect photo. Older sealed payloads omit the fields: store approval NULL and use Top 5 for PSI lv.2. Body limit is 100 MB; per-photo limit stays 1 MB. Admin detail adds `counts.reworkApproved` and `photoRule`; CSV adds `qty_rework_approved` and `photo_rule`. Older NULL approval and dependent report figures display "—", with only the photos stored; counts are never recalculated. |
 | A18 | (29 Oct 2026, product owner, ADR-021) PSI lv.2 sends tapped counts (`noDefect`) again; the API calculates them with ADR-008 as before and now also refuses pairs above the partial quantity or `ORDER QTY` (§4.2 rule 3). No new field, so it stays in `/v1`. A payload sealed before ADR-019 with more pairs than that maximum is refused too (accepted risk, ADR-021). |

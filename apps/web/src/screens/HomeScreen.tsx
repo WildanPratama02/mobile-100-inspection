@@ -16,18 +16,22 @@ import {
   defectRows,
   countingMode,
   emptySession,
+  findingQtyMax,
   findings,
   formatCount,
   formatPartial,
   formatRate,
   formatTime,
   missingPhotos,
+  sumDefectQty,
   takesPhotos,
   totals,
   type Classification,
   type CountingMode,
   type DefectId,
+  type InspectionType,
   type MappingIndex,
+  type PoInspection,
   type DefectRow,
 } from '@m100/shared';
 import { Logo } from '../app/Logo';
@@ -35,12 +39,15 @@ import { areaLabels, useMapping } from '../app/mapping';
 import { Overlay } from '../app/Overlay';
 import { useToast } from '../app/toastContext';
 import { useOnline } from '../app/useOnline';
+import { balanceChecking, loadPoInspectionHistory } from '../data/poInspectionHistory';
+import type { PoSource } from '../data/sources';
 import type { Auth, PhotoRow, PoRow } from '../db/schema';
 import { exportFile, type ExportFormat } from '../export/exportFile';
 import { correctedExport, sealedExport } from '../export/report';
 import { listCorrectionPhotos, listOutboxPhotos } from '../db/repo';
 import { saveFile } from '../export/saveFile';
 import { useOutboxSender } from '../outbox/useOutboxSender';
+import { useShasOfPo } from '../shas/useShas';
 import { PhotoDecodeError, toJpeg } from '../photos/resize';
 import { usePhotoUrl } from '../photos/usePhotoUrl';
 import {
@@ -66,6 +73,8 @@ import {
   type Classification as ChipClassification,
 } from '../ui';
 import { AddPoDialog } from './AddPoDialog';
+import { DefectCorrectionDialog } from './DefectCorrectionDialog';
+import { DefectQtyDialog } from './DefectQtyDialog';
 import { NO_PATH } from './drilldown';
 import { MissingPhotosDialog } from './MissingPhotosDialog';
 import { PartialDialog } from './PartialDialog';
@@ -73,6 +82,7 @@ import { PhotoSourceDialog } from './PhotoSourceDialog';
 import { PhotoViewDialog } from './PhotoViewDialog';
 import { ReworkApprovedDialog } from './ReworkApprovedDialog';
 import { SettingsDialog } from './SettingsDialog';
+import { ShasViewerDialog } from './ShasViewerDialog';
 import {
   SubmitActiveDialog,
   SubmitConfirmDialog,
@@ -98,6 +108,8 @@ type Open =
   | { kind: 'partial' }
   | { kind: 'remove'; po: string }
   | { kind: 'photo'; defectId: DefectId }
+  | { kind: 'correct-defect'; row: DefectRow; sessionId: string; expectedLastSeq: number }
+  | { kind: 'defect-qty'; type: InspectionType }
   /** S7a menu (ADR-023); `fromView` when GANTI FOTO opened it, so it returns to the photo. */
   | { kind: 'photo-source'; defectId: DefectId; fromView: boolean }
   | { kind: 'missing-photos'; names: string[] }
@@ -107,14 +119,22 @@ type Open =
   | { kind: 'submit-rework-approved' }
   | { kind: 'rework-approved' }
   | { kind: 'submit-confirm' }
-  | { kind: 'clear-data' };
+  | { kind: 'clear-data' }
+  /** S10 (ADR-028). */
+  | { kind: 'shas' };
 type QtyOpen = { kind: 'qty' } | { kind: 'submit-qty'; issue: 'BELOW' | 'ABOVE' | 'IMPOSSIBLE' };
 
 export interface HomeScreenProps {
   auth: Auth;
+  inspectionHistory?: readonly PoInspection[];
+  fetchInspectionHistory?: PoSource['inspectionHistory'];
 }
 
-export function HomeScreen({ auth }: HomeScreenProps) {
+export function HomeScreen({
+  auth,
+  inspectionHistory = [],
+  fetchInspectionHistory,
+}: HomeScreenProps) {
   const online = useOnline();
   const mapping = useMapping();
   const pos = useAppStore((s) => s.pos);
@@ -125,6 +145,7 @@ export function HomeScreen({ auth }: HomeScreenProps) {
   const savePhoto = useAppStore((s) => s.savePhoto);
   const removePhoto = useAppStore((s) => s.removePhoto);
   const submitPo = useAppStore((s) => s.submitPo);
+  const tap = useAppStore((s) => s.tap);
   const clearSessionData = useAppStore((s) => s.clearSessionData);
   const waiting = useAppStore(waitingCount);
   const outbox = useAppStore((s) => s.outbox);
@@ -134,6 +155,17 @@ export function HomeScreen({ auth }: HomeScreenProps) {
   const toast = useToast();
   const [open, setOpen] = useState<Open | QtyOpen | null>(null);
   const close = () => setOpen(null);
+
+  const shas = useShasOfPo(po?.po);
+  // Doc 05 §8.1: a downloaded SHAS opens offline; one not known yet is fetched on the tap while online (G8).
+  const shasHint =
+    shas.state === 'ready'
+      ? null
+      : shas.state === 'none'
+        ? 'SHAS belum tersedia untuk PO ini.'
+        : online
+          ? null
+          : 'SHAS belum diunduh. Sambungkan Wi-Fi.';
 
   const session = po ? sessions[po.po] : undefined;
   const active = session?.state.active ?? null;
@@ -187,24 +219,39 @@ export function HomeScreen({ auth }: HomeScreenProps) {
   const sealed = po ? outbox.find((o) => o.po === po.po) : undefined;
 
   /**
-   * Makes the file of the sealed submission (FR-12). Reads the outbox only, so it changes nothing (AC-12.4); the
-   * file carries the submission's inspection date, never this moment (AC-12.3).
+   * Makes the file from the sealed submission and the PO's inspection history (FR-12).
+   * The file carries the submission's inspection date (AC-12.3).
    */
   const onExport = async (format: ExportFormat) => {
     if (!po || !sealed || exporting.current) return;
     exporting.current = true;
     try {
-      const photoBlobs = await listOutboxPhotos(db, sealed.submissionUuid);
       // A correction received from the admin replaces the sealed submission in the files (ADR-024, AC-12.5).
       const correction = corrections[sealed.submissionUuid];
+      const reportedPo = correction?.submission ?? po;
+      const [photoBlobs, history] = await Promise.all([
+        listOutboxPhotos(db, sealed.submissionUuid),
+        fetchInspectionHistory || reportedPo.po !== po.po
+          ? loadPoInspectionHistory(db, reportedPo.po, online ? fetchInspectionHistory : undefined)
+          : Promise.resolve(inspectionHistory),
+      ]);
+      const previousBalance = balanceChecking(
+        reportedPo.po,
+        reportedPo.orderQty,
+        history,
+        outbox,
+        corrections,
+        sealed,
+      );
       const report = correction
         ? correctedExport({
             correction,
             mapping,
             correctionPhotos: await listCorrectionPhotos(db, sealed.submissionUuid),
             outboxPhotos: photoBlobs,
+            previousBalance,
           })
-        : sealedExport({ po, item: sealed, mapping, photoBlobs });
+        : sealedExport({ po, item: sealed, mapping, photoBlobs, previousBalance });
       const file = await exportFile(format, report);
       if ((await saveFile(file.name, file.blob)) === 'saved') toast(`File dibuat: ${file.name}`);
     } catch (error) {
@@ -270,6 +317,13 @@ export function HomeScreen({ auth }: HomeScreenProps) {
     ['DESTINATION', po?.destination ?? '-'],
     ['FACTORY/CELL', auth.cell],
   ];
+  if (po) {
+    info.push([
+      'BALANCE CHECKING',
+      formatCount(balanceChecking(po.po, po.orderQty, inspectionHistory, outbox, corrections)),
+      true,
+    ]);
+  }
 
   return (
     <main className="app-screen home">
@@ -289,10 +343,24 @@ export function HomeScreen({ auth }: HomeScreenProps) {
             </div>
           ) : null}
           {po ? (
-            <div className="home__meta home__meta--action">
+            // PO PARTIAL and LIHAT SHAS (ADR-028) share one cell, so the strip keeps its height in Compact.
+            <div className="home__meta home__meta--action home__actions">
               <Button size="sm" onClick={() => setOpen({ kind: 'partial' })}>
                 {po.partial ? 'UBAH PARTIAL' : 'PO PARTIAL'}
               </Button>
+              <Button
+                size="sm"
+                disabled={shasHint !== null}
+                aria-describedby={shasHint ? 'home-shas-hint' : undefined}
+                onClick={() => setOpen({ kind: 'shas' })}
+              >
+                LIHAT SHAS
+              </Button>
+              {shasHint ? (
+                <span id="home-shas-hint" className="home__shas-hint">
+                  {shasHint}
+                </span>
+              ) : null}
             </div>
           ) : null}
         </dl>
@@ -346,6 +414,16 @@ export function HomeScreen({ auth }: HomeScreenProps) {
             photos={photos}
             onTakePhoto={takePhoto}
             onViewPhoto={(defectId) => setOpen({ kind: 'photo', defectId })}
+            onManage={(row) => {
+              if (session) {
+                setOpen({
+                  kind: 'correct-defect',
+                  row,
+                  sessionId: session.session.id,
+                  expectedLastSeq: session.events.at(-1)?.seq ?? 0,
+                });
+              }
+            }}
           />
         </Pane>
 
@@ -356,6 +434,9 @@ export function HomeScreen({ auth }: HomeScreenProps) {
             mode={countingMode(auth.level)}
             onEdit={() => setOpen({ kind: 'qty' })}
             onEditReworkApproved={() => setOpen({ kind: 'rework-approved' })}
+            onEditDefectQty={
+              session && !active ? (type) => setOpen({ kind: 'defect-qty', type }) : undefined
+            }
           />
         </Pane>
 
@@ -455,6 +536,7 @@ export function HomeScreen({ auth }: HomeScreenProps) {
       {open?.kind === 'menu' ? <SettingsDialog auth={auth} onClose={close} /> : null}
       {open?.kind === 'add' ? <AddPoDialog onClose={close} /> : null}
       {open?.kind === 'partial' && po ? <PartialDialog po={po} onClose={close} /> : null}
+      {open?.kind === 'shas' && po ? <ShasViewerDialog po={po.po} onClose={close} /> : null}
       {open?.kind === 'missing-photos' ? (
         <MissingPhotosDialog names={open.names} onClose={close} />
       ) : null}
@@ -485,6 +567,15 @@ export function HomeScreen({ auth }: HomeScreenProps) {
       ) : null}
       {open?.kind === 'qty' && po && session ? (
         <QtyInspectionDialog po={po} session={session} onClose={close} />
+      ) : null}
+      {open?.kind === 'defect-qty' && po && session ? (
+        <DefectQtyDialog
+          type={open.type}
+          po={po}
+          session={session}
+          mapping={mapping}
+          onClose={close}
+        />
       ) : null}
       {open?.kind === 'submit-qty' && po && session ? (
         <QtySubmitDialog
@@ -522,6 +613,34 @@ export function HomeScreen({ auth }: HomeScreenProps) {
             </div>
           </Dialog>
         </Overlay>
+      ) : null}
+      {open?.kind === 'correct-defect' && po && session?.session.id === open.sessionId ? (
+        <DefectCorrectionDialog
+          row={open.row}
+          recorded={session.state.recorded}
+          activeSeq={active?.startedSeq}
+          mapping={mapping}
+          maxQtyOf={(seq) => findingQtyMax(session.state, seq, po)}
+          onClose={close}
+          onApply={async (defectSeq, correction) => {
+            const result = await tap(po.po, {
+              ...correction,
+              sessionId: open.sessionId,
+              expectedLastSeq: open.expectedLastSeq,
+              defectSeq,
+            });
+            if (!result) return false;
+            close();
+            toast(
+              correction.type === 'SET_FINDING_QTY'
+                ? 'Qty Defect diperbarui.'
+                : correction.replacement
+                  ? 'Defect diperbarui.'
+                  : 'Defect dihapus.',
+            );
+            return true;
+          }}
+        />
       ) : null}
       {open?.kind === 'clear-data' && po ? (
         <Overlay onDismiss={close}>
@@ -597,7 +716,7 @@ function PoRowItem({ po, session, selected, onSelect, onLongPress }: PoRowItemPr
       <POListItem
         po={po.po}
         sub={`${po.model} · ${po.destination}`}
-        count={session?.state.recorded.length ?? 0}
+        count={sumDefectQty(session?.state.recorded ?? [])}
         live={active ? `Inspeksi berjalan · ${active.type}` : undefined}
         selected={selected}
         onClick={onSelect}
@@ -627,6 +746,7 @@ interface AllDefectProps extends PanelProps {
   photos: boolean;
   onTakePhoto: (defectId: DefectId) => void;
   onViewPhoto: (defectId: DefectId) => void;
+  onManage: (row: DefectRow) => void;
 }
 
 /**
@@ -634,7 +754,15 @@ interface AllDefectProps extends PanelProps {
  * (AC-05.1), scrolling inside the pane. For PSI lv.2 each row has its photo control, and a Notice counts the
  * missing photos (AC-10.3, BR-04).
  */
-function AllDefect({ po, session, mapping, photos, onTakePhoto, onViewPhoto }: AllDefectProps) {
+function AllDefect({
+  po,
+  session,
+  mapping,
+  photos,
+  onTakePhoto,
+  onViewPhoto,
+  onManage,
+}: AllDefectProps) {
   const list = session ? findings(session.state) : [];
   // ADR-027: one row per defect and soiling area; the photo and the missing count stay per defect.
   const rows = defectRows(list, mapping);
@@ -652,7 +780,11 @@ function AllDefect({ po, session, mapping, photos, onTakePhoto, onViewPhoto }: A
       ) : (
         <div className="home__dlist" role="list">
           {rows.map((row, i) => (
-            <div key={`${row.defectId}|${row.soilingAreaId ?? ''}`} role="listitem">
+            <div
+              key={`${row.defectId}|${row.soilingAreaId ?? ''}`}
+              className="home__defect-row"
+              role="listitem"
+            >
               <DefectItem
                 no={i + 1}
                 row={row}
@@ -661,6 +793,7 @@ function AllDefect({ po, session, mapping, photos, onTakePhoto, onViewPhoto }: A
                 photo={attached[row.defectId]}
                 onTakePhoto={() => onTakePhoto(row.defectId)}
                 onViewPhoto={() => onViewPhoto(row.defectId)}
+                onManage={() => onManage(row)}
               />
             </div>
           ))}
@@ -683,6 +816,7 @@ interface DefectItemProps {
   photo: PhotoRow | undefined;
   onTakePhoto: () => void;
   onViewPhoto: () => void;
+  onManage: () => void;
 }
 
 function DefectItem({
@@ -693,6 +827,7 @@ function DefectItem({
   photo,
   onTakePhoto,
   onViewPhoto,
+  onManage,
 }: DefectItemProps) {
   const src = usePhotoUrl(photo?.blob);
   const defectName = mapping.defect(row.defectId)?.name ?? row.defectId;
@@ -700,21 +835,30 @@ function DefectItem({
     ? `${defectName} — ${mapping.soilingArea(row.soilingAreaId)?.name ?? row.soilingAreaId}`
     : defectName;
   return (
-    <Top5Row
-      no={no}
-      name={name}
-      classification={toneOf(row.classification)}
-      areas={areaLabels(row.areaIds, mapping)}
-      qty={row.qty}
-      photo={
-        !photos
-          ? undefined
-          : photo
-            ? { state: 'attached', src, label: `Lihat foto ${name}`, onClick: onViewPhoto }
-            : { state: 'required', onClick: onTakePhoto }
-      }
-      flag={photos && !photo ? 'Foto wajib' : undefined}
-    />
+    <>
+      <Top5Row
+        no={no}
+        name={name}
+        classification={toneOf(row.classification)}
+        areas={areaLabels(row.areaIds, mapping)}
+        qty={row.qty}
+        photo={
+          !photos
+            ? undefined
+            : photo
+              ? { state: 'attached', src, label: `Lihat foto ${name}`, onClick: onViewPhoto }
+              : { state: 'required', onClick: onTakePhoto }
+        }
+        flag={photos && !photo ? 'Foto wajib' : undefined}
+      />
+      <Button
+        size="sm"
+        icon="edit"
+        aria-label={`Ubah atau hapus defect ${name}`}
+        aria-haspopup="dialog"
+        onClick={onManage}
+      />
+    </>
   );
 }
 
@@ -730,7 +874,7 @@ function Empty({ title, hint }: { title: string; hint: string }) {
 /**
  * The results box (FR-04, doc 05 §8.1): nine values, using zero fallbacks until Qty Inspection is valid. PSI lv.1
  * taps QTY INSPECTION to enter it; PSI lv.2 sees it counted from NO DEFECT and END INSPECTION (ADR-021). Both
- * levels see INSPECTION REWORK QTY (read-only) and tap REWORK AND APPROVED (S5c) while there is rework, or while
+ * levels can correct REWORK / B-GRADE quantities and tap REWORK AND APPROVED (S5c) while there is rework, or while
  * its saved value is not valid, so it can be corrected (FR-16, BR-11). Neither adds a term to the rates.
  */
 function Results({
@@ -739,7 +883,13 @@ function Results({
   mode,
   onEdit,
   onEditReworkApproved,
-}: PanelProps & { mode: CountingMode; onEdit: () => void; onEditReworkApproved: () => void }) {
+  onEditDefectQty,
+}: PanelProps & {
+  mode: CountingMode;
+  onEdit: () => void;
+  onEditReworkApproved: () => void;
+  onEditDefectQty?: (type: InspectionType) => void;
+}) {
   if (!po) {
     return (
       <div className="home__results home__results--off">
@@ -772,8 +922,16 @@ function Results({
       {entered && t.qtyInspection === null ? <span>Ketuk untuk isi</span> : null}
       <StatRow label="Qty Defect" value={formatCount(t.qtyDefect)} />
       <StatRow label="Qty A-Grade" value={formatCount(t.qtyAGrade ?? 0)} />
-      <StatRow label="Qty B-Grade" value={formatCount(t.qtyBGrade)} />
-      <StatRow label="INSPECTION REWORK QTY" value={formatCount(t.inspectionReworkQty)} />
+      <StatRow
+        label="Qty B-Grade"
+        value={formatCount(t.qtyBGrade)}
+        onClick={onEditDefectQty && (() => onEditDefectQty('B-GRADE'))}
+      />
+      <StatRow
+        label="INSPECTION REWORK QTY"
+        value={formatCount(t.inspectionReworkQty)}
+        onClick={onEditDefectQty && (() => onEditDefectQty('REWORK'))}
+      />
       <StatRow
         label="REWORK AND APPROVED"
         // An entered value stays visible when it is not valid; it is never clamped after UNDO (BR-11).

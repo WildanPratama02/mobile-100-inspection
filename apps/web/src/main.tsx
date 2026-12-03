@@ -2,6 +2,7 @@ import { StrictMode, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import { App } from './App';
+import { ErrorBoundary } from './app/ErrorBoundary';
 import { startAppUpdates } from './app/appUpdate';
 import { requestPersistentStorage } from './db/repo';
 import './ui/index.css';
@@ -28,7 +29,9 @@ createRoot(root).render(
         <UiKitPage />
       </Suspense>
     ) : (
-      <App />
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
     )}
   </StrictMode>,
 );

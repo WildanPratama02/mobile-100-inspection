@@ -1,4 +1,4 @@
-// A1 / A1b — the read-only submissions DataTable, its detail, photos and CSV export (doc 05 §20.3, AC-14.4).
+// A1 / A1b — the submissions table, detail, photos, CSV export and deletion.
 import {
   copyAsPre0007,
   defectName,
@@ -96,8 +96,7 @@ for (const rule of ['ADR-008', 'ADR-019'] as const) {
     await expect(large).toHaveCount(0);
     await expect(thumbs.first()).toBeFocused();
 
-    // Read-only: nothing on the page changes the submission.
-    await expect(page.getByRole('button', { name: /UBAH|HAPUS|VOID|SIMPAN/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'HAPUS SUBMISSION' })).toBeVisible();
     await expect(page.getByText('Belum ada catatan audit untuk submission ini.')).toBeVisible();
 
     // Back to the list keeps the filter in the URL.
@@ -105,6 +104,40 @@ for (const rule of ['ADR-008', 'ADR-019'] as const) {
     await expect(page.getByLabel('PO', { exact: true })).toHaveValue(sent.po);
   });
 }
+
+test('an Admin can confirm a submission deletion with a reason and see it in the audit log', async ({
+  page,
+  account,
+  sql,
+}) => {
+  const sent = await sendSubmission(sql, 'ADR-019');
+  await signIn(page, account);
+  await page.getByLabel('PO', { exact: true }).fill(sent.po);
+  await page.getByRole('button', { name: 'TAMPILKAN' }).click();
+  await page.getByRole('link', { name: sent.displayNo }).click();
+
+  const remove = page.getByRole('button', { name: 'HAPUS SUBMISSION' });
+  await remove.click();
+  const dialog = page.getByRole('alertdialog', { name: `Hapus ${sent.displayNo}?` });
+  await expect(dialog).toContainText(sent.po);
+  await expect(dialog.getByRole('button', { name: 'HAPUS', exact: true })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'BATAL' }).click();
+  await expect(remove).toBeFocused();
+  await expect(page.getByRole('heading', { name: sent.displayNo })).toBeVisible();
+
+  await remove.click();
+  const reason = 'Duplikat pengiriman';
+  await dialog.getByLabel('Alasan penghapusan').fill(reason);
+  await dialog.getByRole('button', { name: 'HAPUS', exact: true }).click();
+  await expect(page.getByText(`Submission ${sent.displayNo} dihapus.`)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Submission', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: sent.displayNo })).toHaveCount(0);
+
+  await page.getByRole('link', { name: 'Audit log', exact: true }).click();
+  const auditRow = page.getByRole('row').filter({ hasText: sent.displayNo });
+  await expect(auditRow).toContainText('submission.delete');
+  await expect(auditRow).toContainText(reason);
+});
 
 test('ADR-022: a new PSI lv.2 row shows REWORK AND APPROVED, the photo rule ALL and every photo; the title is the app title', async ({
   page,

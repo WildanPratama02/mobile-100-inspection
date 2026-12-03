@@ -32,12 +32,12 @@ export default defineConfig({
   projects: [
     {
       name: 'tablet-landscape',
-      testIgnore: /pwa\.spec\.ts/,
+      testIgnore: /pwa(-[a-z]+)?\.spec\.ts/,
       use: { ...tablet, baseURL },
     },
     {
       name: 'pwa',
-      testMatch: /pwa\.spec\.ts/,
+      testMatch: /pwa(-[a-z]+)?\.spec\.ts/,
       use: { ...tablet, baseURL: previewURL },
     },
   ],

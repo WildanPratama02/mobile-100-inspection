@@ -12,6 +12,16 @@
   justify-items: center;
   gap: var(--space-4);
 }
+.start__error {
+  margin: 0;
+  max-width: 100%;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  color: var(--ink-2);
+}
 .start__text {
   margin: 0;
   font-family: var(--font-display);
@@ -266,6 +276,19 @@
 .home__meta--action {
   justify-content: center;
 }
+/* PO PARTIAL and LIHAT SHAS side by side (ADR-028, doc 05 §8.1); the reason of a disabled LIHAT SHAS beside them (G8). */
+.home__actions {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.home__shas-hint {
+  font-size: var(--fs-caption);
+  color: var(--ink-3);
+  max-width: 22ch;
+  white-space: normal;
+}
 
 /* ---- S3 Home body (doc 05 §8.1): PO list | ALL DEFECT | results, then the bottom row ---- */
 .home {
@@ -341,8 +364,42 @@
   border-radius: var(--radius-md);
   background: var(--surface);
 }
-.home__dlist > :last-child .m100-t5 {
+.home__defect-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding-right: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+.home__defect-row .m100-t5,
+.home__dlist > :last-child {
   border-bottom: 0;
+}
+.home__defect-row > button {
+  min-width: var(--tap-min);
+}
+.defect-correction__fields {
+  display: grid;
+  gap: var(--space-3);
+}
+.defect-correction__fields label {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.defect-correction__fields select {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap-min);
+  padding: var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.defect-correction__actions {
+  flex-wrap: wrap;
 }
 .home__photo-notice {
   margin-top: var(--space-2);
@@ -1034,4 +1091,49 @@
 .soiling__area:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* ---- S10 SHAS viewer (doc 05 §14a, ADR-028): the whole screen, the page scrolls inside ---- */
+.app-scrim > .shas-viewer.m100-dialog {
+  width: calc(100vw - 2 * var(--space-4));
+  height: calc(100dvh - 2 * var(--space-4));
+  max-height: none;
+}
+.shas-viewer .m100-dialog__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.shas-viewer__head {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.shas-viewer__po {
+  font-family: var(--font-mono);
+}
+.shas-viewer__page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--surface-sunken);
+  border-radius: var(--radius-md);
+}
+.shas-viewer__canvas {
+  display: block;
+  margin: 0 auto;
+  background: var(--surface);
+}
+.shas-viewer__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+.shas-viewer__status {
+  min-width: 8ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }

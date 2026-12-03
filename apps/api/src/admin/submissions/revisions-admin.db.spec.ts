@@ -463,4 +463,25 @@ describe('PO snapshot and photos of a correction (PSI lv.2, photo rule ALL)', ()
       expect.arrayContaining([expect.stringMatching(/^\/v1\/admin\/photos\/\d+$/)]),
     );
   });
+
+  it('hides every revision and its photos after deletion and refuses another correction', async () => {
+    const latestDetail = await detail(lv2);
+    const correction = await form(lv2);
+    const photo = latestDetail.photos.find((p) => p.url.includes('/revision-photos/'))!;
+    const deleted = await http()
+      .delete(`/v1/admin/submissions/${lv2}`)
+      .set('Cookie', cookie)
+      .set('X-Forwarded-For', ip)
+      .set(XRW)
+      .send({ reason: 'Submission pengujian' });
+    expect(deleted.status).toBe(204);
+    expectProblem(await get(photo.url), 404, 'NOT_FOUND');
+    expectProblem(
+      await get(`/v1/admin/submissions/${lv2}?revision=${latestDetail.revisionNo}`),
+      404,
+      'NOT_FOUND',
+    );
+    expectProblem(await post(lv2, correction), 404, 'NOT_FOUND');
+    expect(await latest(lv2)).toBe(latestDetail.revisionNo);
+  });
 });

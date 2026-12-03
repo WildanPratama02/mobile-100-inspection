@@ -29,7 +29,8 @@
     "backup": "pnpm --filter api backup",
     "backup:restore": "pnpm --filter api backup:restore",
     "release": "pnpm --filter deploy release",
-    "catalogue:workbook": "node scripts/build-catalogue-workbook.mjs"
+    "catalogue:workbook": "node scripts/build-catalogue-workbook.mjs",
+    "catalogue:bundle": "node scripts/build-bundled-catalogue.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

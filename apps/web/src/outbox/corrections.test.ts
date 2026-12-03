@@ -4,6 +4,7 @@ import type { Fetch } from '../api/client';
 import * as repo from '../db/repo';
 import { createDb, type CorrectedSubmission, type M100Db, type OutboxRow } from '../db/schema';
 import { correctedExport } from '../export/report';
+import { soilingCatalogue } from '../screens/catalogue-fixture';
 import { createCorrectionChecker } from './corrections';
 
 const NOW = '2026-11-19T03:00:00.000Z';
@@ -244,6 +245,38 @@ describe('the correction check (ADR-024, doc 03 §4.11)', () => {
 });
 
 describe('correctedExport (AC-12.5)', () => {
+  it('keeps separate findings for each corrected soiling area', () => {
+    const finding = {
+      ...SUBMISSION.findings[0]!,
+      areaId: '300',
+      subAreaId: '340',
+      familyId: '51.4',
+      defectId: '340.01',
+      qty: 1,
+    };
+    const report = correctedExport({
+      correction: {
+        ...answer('u1', 3, []),
+        authorUsername: SUBMISSION.user.username,
+        checkedAt: NOW,
+        submission: {
+          ...SUBMISSION,
+          findings: [
+            { ...finding, soilingAreaId: 'S05' },
+            { ...finding, soilingAreaId: 'S07', soilingAreaName: 'EYESTAY' },
+          ],
+        },
+      },
+      mapping: soilingCatalogue,
+      correctionPhotos: [],
+      outboxPhotos: [],
+    });
+    expect(report.defects.map((d) => [d.ctqCode, d.ctqName, d.soilingArea, d.qty])).toEqual([
+      ['51.4', 'Soiling', 'TOE CAP', 1],
+      ['51.4', 'Soiling', 'EYESTAY', 1],
+    ]);
+  });
+
   it('uses the corrected figures, PO, cell, photos and date, and names the revision', () => {
     // The kept photo is the sealed submission's, found by its SHA-256.
     const kept = blobOf('kept');

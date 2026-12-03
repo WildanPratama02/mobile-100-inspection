@@ -379,7 +379,7 @@ it('submits and corrects all 109 catalogue defects with ALL photos and numeric a
 });
 
 describe('the soiling area of a finding (ADR-027, doc 04 §3.2, §4.2 rule 5a)', () => {
-  it('is in the master document: 18 soiling areas and 28 map rows', async () => {
+  it('is in the master document: 19 soiling areas and 29 map rows', async () => {
     const t = await tablet();
     const res = await request(app.getHttpServer())
       .get('/v1/master-data')
@@ -391,9 +391,9 @@ describe('the soiling area of a finding (ADR-027, doc 04 §3.2, §4.2 rule 5a)',
       soilingAreas: { id: string; name: string; order: number }[];
       soilingMap: { subAreaId: string; familyId: string; soilingAreaId: string; order: number }[];
     };
-    expect(body.soilingAreas).toHaveLength(18);
+    expect(body.soilingAreas).toHaveLength(19);
     expect(body.soilingAreas[0]).toEqual({ id: 'S01', name: 'COLLAR LINING', order: 1 });
-    expect(body.soilingMap).toHaveLength(28);
+    expect(body.soilingMap).toHaveLength(29);
     expect(
       body.soilingMap
         .filter((m) => m.subAreaId === '350')
@@ -406,7 +406,7 @@ describe('the soiling area of a finding (ADR-027, doc 04 §3.2, §4.2 rule 5a)',
     const { uuid, req } = send(t, [
       ftw('340.01', '300', '340', 2, 'REWORK', 1, 'S05'),
       ftw('340.01', '300', '340', 1, 'REWORK', 2, 'S06'),
-      ftw('400.03', '400', '400', 1, 'B-GRADE', 3, 'S16'),
+      ftw('400.03', '400', '400', 1, 'B-GRADE', 3, 'S21'),
     ]);
     const res = await req;
     expect(res.status).toBe(201);
@@ -422,7 +422,7 @@ describe('the soiling area of a finding (ADR-027, doc 04 §3.2, §4.2 rule 5a)',
     ).toEqual([
       { defect_id: '340.01', soiling_area_id: 'S05', soiling_area_name: 'TOE CAP', qty: 2 },
       { defect_id: '340.01', soiling_area_id: 'S06', soiling_area_name: 'VAMP', qty: 1 },
-      { defect_id: '400.03', soiling_area_id: 'S16', soiling_area_name: 'IP', qty: 1 },
+      { defect_id: '400.03', soiling_area_id: 'S21', soiling_area_name: 'MIDSOLE', qty: 1 },
     ]);
     expect(
       (
@@ -465,7 +465,7 @@ describe('the soiling area of a finding (ADR-027, doc 04 §3.2, §4.2 rule 5a)',
 
   it.each([
     [
-      'COLLAR OUT on over cement 340.03 (contamination only)',
+      'COLLAR on over cement 340.03 (contamination only)',
       ftw('340.03', '300', '340', 1, 'REWORK', 1, 'S10'),
     ],
     ['a soiling area of another sub-area', ftw('340.01', '300', '340', 1, 'REWORK', 1, 'S01')],

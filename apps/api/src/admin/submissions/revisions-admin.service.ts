@@ -361,7 +361,8 @@ export class RevisionsAdminService {
     const changes = revisionChanges(base.version, version);
 
     const original = await this.database(() => this.revisions.findVersion(id, 0));
-    const stored = await this.putPhotos(id, revisionNo, valid, original!.version.sealedAt);
+    if (!original) throw new ApiProblem('NOT_FOUND', { detail: NOT_FOUND_DETAIL });
+    const stored = await this.putPhotos(id, revisionNo, valid, original.version.sealedAt);
 
     const insert = async () =>
       this.db.transaction(async (tx) => {

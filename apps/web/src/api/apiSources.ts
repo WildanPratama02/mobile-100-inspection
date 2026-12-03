@@ -3,7 +3,7 @@
  * `GET /pos`, `GET /system/status` (doc 04 §2–3). The device key and the PSI's token come from the app store, which
  * holds what IndexedDB holds. A PO search whose token has expired renews it once and asks again (doc 04 §5).
  */
-import type { LoginResponse, MasterData, Po } from '@m100/shared';
+import type { LoginResponse, MasterData, Po, PoInspection } from '@m100/shared';
 import {
   ApiError,
   isMasterData,
@@ -66,6 +66,16 @@ export function createApiSources(store: AppStore, fetchImpl?: Fetch): DataSource
     return items as Po[];
   }
 
+  async function withToken<T>(get: (token: string | null) => Promise<T>): Promise<T> {
+    try {
+      return await get(store.getState().auth?.token ?? null);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.code === 'TOKEN_EXPIRED')) throw error;
+      const renewed = await store.getState().renewToken(auth, { force: true });
+      return get(renewed);
+    }
+  }
+
   return {
     masterData: {
       get: async (etag) => {
@@ -77,16 +87,15 @@ export function createApiSources(store: AppStore, fetchImpl?: Fetch): DataSource
     },
     auth,
     pos: {
-      search: async (q, limit) => {
-        const token = store.getState().auth?.token ?? null;
-        try {
-          return await searchOnce(q, limit, token);
-        } catch (error) {
-          if (!(error instanceof ApiError && error.code === 'TOKEN_EXPIRED')) throw error;
-          const renewed = await store.getState().renewToken(auth, { force: true });
-          return searchOnce(q, limit, renewed);
-        }
-      },
+      search: (q, limit) => withToken((token) => searchOnce(q, limit, token)),
+      inspectionHistory: (po) =>
+        withToken(async (token) => {
+          const path = `/pos/${encodeURIComponent(po)}/inspection-history`;
+          const { body } = await call({ path, token, timeoutMs: 5000 });
+          const items = (body as { items?: unknown } | undefined)?.items;
+          if (!Array.isArray(items)) throw unreadable('GET PO inspection history');
+          return items as PoInspection[];
+        }),
     },
     system: {
       check: async () => {

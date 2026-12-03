@@ -128,7 +128,7 @@ export const soilingCatalogueData: MappingData = {
   soilingAreas: [
     { id: 'S05', name: 'TOE CAP', order: 5 },
     { id: 'S06', name: 'VAMP', order: 6 },
-    { id: 'S10', name: 'COLLAR OUT', order: 10 },
+    { id: 'S10', name: 'COLLAR', order: 10 },
   ],
   soilingMap: [
     { subAreaId: '340', familyId: '51.4', soilingAreaId: 'S05', order: 1 },

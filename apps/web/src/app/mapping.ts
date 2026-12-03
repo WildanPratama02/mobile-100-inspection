@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import {
+  bundledMapping,
   createMappingIndex,
   defaultMapping,
   type AreaId,
@@ -8,19 +9,23 @@ import {
 } from '@m100/shared';
 import { SHOE_AREAS } from '../ui/shoeLayout';
 
-/** The mapping of the cached `/master-data` document (AC-13.1); the bundled one until there is one. */
+/**
+ * The mapping of the cached `/master-data` document (AC-13.1); the bundled one until there is one. Screens always get
+ * one from `App` (`mappingOf`); this default (the archived map) is what a screen rendered on its own sees.
+ */
 export const MappingContext = createContext<MappingIndex>(defaultMapping());
 
 /**
  * The area map of a `/master-data` document. Without a document, or with one whose map does not hold together,
- * the mapping bundled with the app (the offline fallback, doc 03 §4.1).
+ * the mapping bundled with the app (the offline fallback, doc 03 §4.1, §4.7): the adidas catalogue and, for lookups,
+ * the archived D001-D098 map (`bundledMapping`).
  *
  * The document lists active rows only, but a defect tapped before it was deactivated stays in its session and is
  * still accepted on submit (doc 04 §4.2 rule 4). So the lists that offer new taps come from the document, while
  * looking up an id the document no longer has falls back to the bundled mapping.
  */
 export function mappingOf(masterData: MasterData | null): MappingIndex {
-  const bundled = defaultMapping();
+  const bundled = bundledMapping();
   if (!masterData) return bundled;
   let index: MappingIndex;
   try {
@@ -35,6 +40,7 @@ export function mappingOf(masterData: MasterData | null): MappingIndex {
     subArea: (id) => index.subArea(id) ?? bundled.subArea(id),
     family: (id) => index.family(id) ?? bundled.family(id),
     defect: (id) => index.defect(id) ?? bundled.defect(id),
+    soilingArea: (id) => index.soilingArea(id) ?? bundled.soilingArea(id),
   };
 }
 

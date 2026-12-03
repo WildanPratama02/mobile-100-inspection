@@ -98,10 +98,11 @@ for (const { layout, width, height } of LAYOUTS) {
 
     // ---- Defect screen (doc 05 §11.1) ----
     await page.getByRole('button', { name: 'INSPECTION', exact: true }).click();
-    await page.getByRole('button', { name: 'REWORK' }).click();
+    await page.getByRole('button', { name: 'REWORK', exact: true }).click();
     await openFamily(page, 'QUARTER', 'Medial Quarter', 'Stitching');
     await choice(page, DEFECT).click();
-    await expect(choice(page, DEFECT)).toContainText('1');
+    // PSI lv.2: the defect tap ends the pair (ADR-029).
+    await expect(page.getByRole('status')).toHaveText('Inspeksi selesai. 1 defect tercatat');
 
     const shoe = await box(page.getByRole('region', { name: 'Area inspeksi' }));
     const side = await box(page.getByRole('region', { name: 'Input defect' }));
@@ -134,5 +135,48 @@ for (const { layout, width, height } of LAYOUTS) {
     expect(gridBox.right).toBeLessThanOrEqual(shoe.right + 1);
     await common(page, `defect-${layout}`);
     await bar(page, 'HOME').click();
+
+    const reworkQty = page.getByRole('button', { name: 'Ubah INSPECTION REWORK QTY' });
+    const qtyEditor = page.getByRole('dialog', { name: 'Ubah INSPECTION REWORK QTY' });
+    const qtyPad = qtyEditor.getByRole('group', { name: 'Jumlah defect yang dipilih' });
+    await reworkQty.click();
+    await qtyPad.getByRole('button', { name: 'HAPUS', exact: true }).click();
+    await qtyPad.getByRole('button', { name: '2', exact: true }).click();
+    await qtyEditor.getByRole('button', { name: 'SIMPAN', exact: true }).click();
+    await expect(reworkQty).toContainText('2');
+    await reworkQty.click();
+    await qtyPad.getByRole('button', { name: 'HAPUS', exact: true }).click();
+    await qtyPad.getByRole('button', { name: '1', exact: true }).click();
+    await qtyEditor.getByRole('button', { name: 'HAPUS DAN SIMPAN' }).click();
+    await expect(reworkQty).toContainText('1');
+
+    const manage = page.getByRole('button', { name: /^Ubah atau hapus defect/ });
+    const target = await box(manage);
+    expect(target.width).toBeGreaterThanOrEqual(44);
+    expect(target.bottom - target.top).toBeGreaterThanOrEqual(44);
+    await manage.click();
+    const editor = page.getByRole('dialog', { name: 'Ubah atau hapus defect' });
+    await editor.getByLabel('Jenis inspeksi').selectOption('B-GRADE');
+    await editor.getByRole('button', { name: 'SIMPAN' }).click();
+    await expect(page.getByText('Defect diperbarui.')).toBeVisible();
+    await manage.click();
+    await editor.getByRole('button', { name: 'Ubah QTY DEFECT' }).click();
+    const findingQty = page.getByRole('dialog', { name: 'Ubah QTY DEFECT' });
+    await findingQty.getByRole('button', { name: 'HAPUS', exact: true }).click();
+    await findingQty.getByRole('button', { name: '2', exact: true }).click();
+    await findingQty.getByRole('button', { name: 'SIMPAN' }).click();
+    await expect(page.getByRole('button', { name: 'Ubah Qty B-Grade' })).toContainText('2');
+    // PSI lv.2 (ADR-029): the second finding is a pair of its own, so HAPUS DEFECT removes one pair at a time.
+    const confirmation = page.getByRole('alertdialog', { name: 'Hapus temuan defect?' });
+    for (const left of ['1', null]) {
+      await manage.click();
+      await editor.getByRole('button', { name: 'HAPUS DEFECT' }).click();
+      await expect(confirmation).toContainText('B-GRADE');
+      await confirmation.getByRole('button', { name: 'HAPUS', exact: true }).click();
+      if (left) {
+        await expect(page.getByRole('button', { name: 'Ubah Qty B-Grade' })).toContainText(left);
+      }
+    }
+    await expect(page.getByText('Belum ada defect', { exact: true })).toBeVisible();
   });
 }

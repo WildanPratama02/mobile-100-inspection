@@ -49,6 +49,7 @@ export function createFixtureSources({
   const data = fixtureMasterData({ users, cells });
   return {
     pos: {
+      inspectionHistory: () => Promise.resolve([]),
       search: (q, limit) => {
         const needle = q.trim().toLowerCase();
         if (needle.length < PO_QUERY_MIN) {

@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,6 +30,7 @@ let testDb: TestDatabase;
 let photoDir: string;
 let app: NestExpressApplication;
 let cookie: string;
+let superAdminCookie: string;
 
 const PASSWORD = 'a-strong-password-1';
 const XRW = { 'X-Requested-With': 'm100-admin' };
@@ -50,11 +51,15 @@ beforeEach(() => {
   ip = `10.3.${Math.floor(counter / 250)}.${counter % 250}`;
 });
 
-const admin = () => {
+const admin = (session = cookie) => {
   const agent = request(app.getHttpServer());
-  const from = (r: request.Test) => r.set('X-Forwarded-For', ip).set('Cookie', cookie);
+  const from = (r: request.Test) => r.set('X-Forwarded-For', ip).set('Cookie', session);
   return {
     get: (url: string) => from(agent.get(url)),
+    remove: (id: string, reason: string) =>
+      from(agent.delete(`/v1/admin/submissions/${id}`))
+        .set(XRW)
+        .send({ reason }),
     raw: (method: 'post' | 'put' | 'patch' | 'delete', url: string) =>
       from(agent[method](url)).set(XRW).send({ username: 'X' }),
   };
@@ -86,6 +91,12 @@ beforeAll(async () => {
     username: 'qip.digital',
     password: PASSWORD,
     actor: 'script:admin:create',
+  });
+  await createAdmin(db, pgAdminAccountRepositories(db), {
+    username: 'super-admin',
+    password: PASSWORD,
+    actor: 'script:admin:create',
+    role: 'super_admin',
   });
 
   full = await insertSubmission(testDb.client, submissionRow());
@@ -146,13 +157,17 @@ beforeAll(async () => {
   }).compile();
   app = configureApp(moduleRef.createNestApplication<NestExpressApplication>({ logger: false }));
   await app.init();
-  const login = await request(app.getHttpServer())
-    .post('/v1/admin/auth/login')
-    .set(XRW)
-    .set('X-Forwarded-For', '10.3.255.1')
-    .send({ username: 'qip.digital', password: PASSWORD });
-  expect(login.status).toBe(204);
-  cookie = ([] as string[]).concat(login.headers['set-cookie'] ?? [])[0]!.split(';')[0]!;
+  const login = async (username: string) => {
+    const res = await request(app.getHttpServer())
+      .post('/v1/admin/auth/login')
+      .set(XRW)
+      .set('X-Forwarded-For', '10.3.255.1')
+      .send({ username, password: PASSWORD });
+    expect(res.status).toBe(204);
+    return ([] as string[]).concat(res.headers['set-cookie'] ?? [])[0]!.split(';')[0]!;
+  };
+  cookie = await login('qip.digital');
+  superAdminCookie = await login('super-admin');
 });
 afterAll(async () => {
   await app?.close();
@@ -560,7 +575,7 @@ describe('GET /v1/admin/submissions/export.csv (A14)', () => {
   });
 });
 
-describe('Submissions are read-only (AC-14.4, BR-07)', () => {
+describe('Original submission records are immutable (BR-07)', () => {
   const snapshot = async () =>
     (
       await testDb.client.query(
@@ -572,9 +587,9 @@ describe('Submissions are read-only (AC-14.4, BR-07)', () => {
       )
     ).rows[0] as unknown;
 
-  it('has no route that adds, changes or removes a submission', async () => {
+  it('has no route that directly creates or edits a submission', async () => {
     const before = await snapshot();
-    for (const method of ['post', 'put', 'patch', 'delete'] as const) {
+    for (const method of ['post', 'put', 'patch'] as const) {
       for (const url of [
         '/v1/admin/submissions',
         `/v1/admin/submissions/${full}`,
@@ -601,5 +616,86 @@ describe('Submissions are read-only (AC-14.4, BR-07)', () => {
         full,
       ]),
     ).rejects.toThrow();
+  });
+});
+
+describe('DELETE /v1/admin/submissions/{id}', () => {
+  it.each(['qip.digital', 'super-admin'])(
+    'hides the submission and preserves its data and audit trail for %s',
+    async (actor) => {
+      const po = `DELETE-${actor}`;
+      const id = await insertSubmission(testDb.client, submissionRow({ po }));
+      for (const f of FINDINGS) await insertFinding(testDb.client, id, f);
+      await insertPhoto(testDb.client, id, 'D001');
+      await new DiskPhotoStore(photoDir).put(
+        `submissions/2026/10/${id}/D001.jpg`,
+        JPEG,
+        createHash('sha256').update(JPEG).digest('hex'),
+      );
+      const path = `/v1/admin/submissions/${id}`;
+      const before = (await admin().get(path)).body as AdminSubmissionDetail;
+      expect((await admin().get(before.photos[0]!.url)).status).toBe(200);
+      const query = `?po=${po}`;
+      expect((await csv(query)).lines).toHaveLength(2);
+
+      const caller = admin(actor === 'super-admin' ? superAdminCookie : cookie);
+      const reason = 'PO terkirim dua kali';
+      const first = await caller.remove(id, `  ${reason}  `);
+      expect(first.status).toBe(204);
+      expectMatchesSpec(first, 'delete', '/admin/submissions/{id}');
+      expect((await caller.remove(id, 'Percobaan ulang')).status).toBe(204);
+      expect((await caller.get(`/v1/admin/submissions${query}`)).body).toMatchObject({
+        total: 0,
+        items: [],
+      });
+      expect((await csv(query)).lines).toEqual([EXPORT_COLUMNS.join(',')]);
+      for (const url of [path, `${path}?revision=0`, `${path}/revisions`, before.photos[0]!.url]) {
+        expectProblem(await caller.get(url), 404, 'NOT_FOUND');
+      }
+      const audit = await testDb.client.query(
+        `SELECT actor, action, details FROM audit_log WHERE entity = 'submissions' AND entity_id = $1`,
+        [id],
+      );
+      expect(audit.rows).toEqual([
+        {
+          actor: `admin:${actor}`,
+          action: 'submission.delete',
+          details: { displayNo: before.displayNo, reason },
+        },
+      ]);
+      expect(
+        (
+          await testDb.client.query(
+            `SELECT (SELECT count(*)::int FROM submissions WHERE id = $1) AS originals,
+                    (SELECT count(*)::int FROM submission_findings WHERE submission_id = $1) AS findings,
+                    (SELECT count(*)::int FROM submission_photos WHERE submission_id = $1) AS photos`,
+            [id],
+          )
+        ).rows,
+      ).toEqual([{ originals: 1, findings: FINDINGS.length, photos: 1 }]);
+      const reports = await testDb.as('m100_report', (c) =>
+        c.query(
+          `SELECT id FROM v_submissions WHERE id = $1
+           UNION ALL SELECT submission_id FROM v_findings WHERE submission_id = $1
+           UNION ALL SELECT submission_id FROM v_top5 WHERE submission_id = $1`,
+          [id],
+        ),
+      );
+      expect(reports.rows).toEqual([]);
+    },
+  );
+
+  it('requires an admin session, a CSRF header, and a nonblank reason', async () => {
+    const path = `/v1/admin/submissions/${full}`;
+    const req = () =>
+      request(app.getHttpServer())
+        .delete(path)
+        .set('X-Forwarded-For', ip)
+        .send({ reason: 'Duplikat' });
+    expectProblem(await req().set(XRW), 401, 'ADMIN_AUTH_REQUIRED');
+    expectProblem(await req().set('Cookie', cookie), 401, 'ADMIN_AUTH_REQUIRED');
+    expectProblem(await admin().remove(full, '   '), 422, 'VALIDATION_FAILED');
+    expectProblem(await admin().remove(randomUUID(), 'Duplikat'), 404, 'NOT_FOUND');
+    expect((await admin().get(path)).status).toBe(200);
   });
 });

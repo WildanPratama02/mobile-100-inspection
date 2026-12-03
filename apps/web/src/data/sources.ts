@@ -2,7 +2,7 @@
  * Where the screens get master data, logins and PO search from: the API (`src/api/apiSources.ts`, T2.7). Vitest
  * gives the screens the same rules from local fixtures (`fixtures/fixtureSources.ts`).
  */
-import type { LoginRequest, MasterData, Po } from '@m100/shared';
+import type { LoginRequest, MasterData, Po, PoInspection } from '@m100/shared';
 import type { Auth } from '../db/schema';
 
 /** What the login screen and the Defect screen need (doc 04 §3.2). */
@@ -46,6 +46,7 @@ export interface PoSource {
    * Needs a connection (AC-13.3). Rejects with `PoSearchError` when the API refuses the query.
    */
   search(q: string, limit: number): Promise<Po[]>;
+  inspectionHistory(this: void, po: string): Promise<PoInspection[]>;
 }
 
 export interface SystemSource {

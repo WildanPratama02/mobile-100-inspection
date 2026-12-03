@@ -7,6 +7,7 @@
  * depend on where the mapping came from. Defects are keyed by DEFECT_ID only: D049 and D071
  * share a name.
  */
+import catalogueJson from '../../../reference/mapping/catalogue.json';
 import mappingJson from '../../../reference/mapping/mapping.json';
 import type {
   Area,
@@ -205,9 +206,36 @@ export function createMappingIndex(data: MappingData): MappingIndex {
 
 let bundled: MappingIndex | undefined;
 
-/** The mapping bundled with the app (offline fallback, doc 03 §4.1). Built once. */
+/**
+ * The archived D001-D098 mapping bundled with the app (doc 03 §4.1). Built once. Tests and the API use it for the old
+ * catalogue; the tablet's fallback is `bundledMapping()`, which holds the adidas catalogue too.
+ */
 export function defaultMapping(): MappingIndex {
   // JSON imports are typed loosely (tuples become arrays); fromMappingJson checks the content.
   bundled ??= createMappingIndex(fromMappingJson(mappingJson as unknown as RawMapping));
   return bundled;
+}
+
+let bundledBoth: MappingIndex | undefined;
+
+/**
+ * The mapping the tablet falls back to (doc 03 §4.7, ADR-026, ADR-027): the adidas CTQ / FTW catalogue with its soiling
+ * areas (`reference/mapping/catalogue.json`, built by `pnpm catalogue:bundle`) as the live one, and the archived
+ * D001-D098 map for sessions started before the catalogue switch. The lists that offer a tap (`areas`, `map`, ...) are
+ * the adidas catalogue; a lookup of an id it does not hold falls back to the archived map, so a finding keeps its name
+ * whichever catalogue it was recorded under. Ids of the two catalogues never collide (A01 / SA01 / F01 / D001 against
+ * 100 / 320 / 51.6 / 320.01). Built once.
+ */
+export function bundledMapping(): MappingIndex {
+  if (bundledBoth) return bundledBoth;
+  const live = createMappingIndex(catalogueJson as unknown as MappingData);
+  const archived = defaultMapping();
+  bundledBoth = {
+    ...live,
+    area: (id) => live.area(id) ?? archived.area(id),
+    subArea: (id) => live.subArea(id) ?? archived.subArea(id),
+    family: (id) => live.family(id) ?? archived.family(id),
+    defect: (id) => live.defect(id) ?? archived.defect(id),
+  };
+  return bundledBoth;
 }

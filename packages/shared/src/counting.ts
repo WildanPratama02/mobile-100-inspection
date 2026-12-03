@@ -15,6 +15,7 @@ import type {
   Classification,
   CountingRule,
   DefectId,
+  DefectReplacement,
   Finding,
   InspectionCounts,
   InspectionType,
@@ -43,12 +44,18 @@ export interface RecordedDefect extends AreaMapEntry {
   /** ADR-027: the soiling area chosen in the modal; absent for a defect that offers none. */
   soilingAreaId?: string;
   at: string;
+  /** Event identities present on findings replayed from the open session. */
+  seq?: number;
+  inspectionSeq?: number;
+  /** A tap starts with one finding. A Home quantity correction can change its number of occurrences. */
+  qty?: number;
 }
 
 /** The REWORK or B-GRADE inspection in progress, with the defects recorded in it so far. */
 export interface ActiveInspection {
   type: InspectionType;
   startedAt: string;
+  startedSeq: number;
   defects: readonly RecordedDefect[];
 }
 
@@ -56,7 +63,7 @@ export interface ActiveInspection {
  * What UNDO would do now (FR-08); each kind has its own toast (doc 05 §11.4). `TAPPED` only: NO_DEFECT takes back
  * one tapped pair, SET_NO_DEFECT a set total (back to the total before it, ADR-023).
  */
-export type UndoKind = 'DEFECT' | 'INSPECTION' | 'NO_DEFECT' | 'SET_NO_DEFECT';
+export type UndoKind = 'DEFECT' | 'DEFECT_END' | 'INSPECTION' | 'NO_DEFECT' | 'SET_NO_DEFECT';
 
 /** One step of the NO DEFECT run (`TAPPED`): a NO DEFECT tap, or a set total with the total before it (ADR-023). */
 export type NoDefectStep = { kind: 'TAP' } | { kind: 'SET'; before: number };
@@ -82,6 +89,11 @@ export interface SessionState {
   recorded: readonly RecordedDefect[];
   /** `null` when UNDO is disabled. */
   undo: UndoKind | null;
+  /**
+   * ADR-029: the PSI lv.2 inspection its own defect tap just ended, which UNDO reopens; present only while
+   * `undo` is `'DEFECT_END'`.
+   */
+  ended?: ActiveInspection;
 }
 
 export function emptySession(mode: CountingMode): SessionState {
@@ -214,6 +226,10 @@ export function recordDefect(
   soilingAreaId?: string,
 ): SessionEventPayload | null {
   if (!state.active) return null;
+  // ADR-029: PSI lv.2 records one defect per inspection, and that tap ends it. An inspection that already holds
+  // defects (an older app version) takes no more; END INSPECTION ends it.
+  const tapped = state.mode === 'TAPPED';
+  if (tapped && state.active.defects.length > 0) return null;
   const { areaId, subAreaId, familyId, defectId } = entry;
   return {
     type: 'DEFECT',
@@ -222,7 +238,187 @@ export function recordDefect(
     familyId,
     defectId,
     ...(soilingAreaId ? { soilingAreaId } : {}),
+    ...(tapped ? { end: true as const } : {}),
   };
+}
+
+export function correctDefect(
+  state: SessionState,
+  defectSeq: number,
+  replacement: DefectReplacement | null,
+): SessionEventPayload | null {
+  return state.recorded.some((defect) => defect.seq === defectSeq)
+    ? { type: 'CORRECT_DEFECT', defectSeq, replacement }
+    : null;
+}
+
+type IdentifiedDefect = RecordedDefect & { seq: number; inspectionSeq: number };
+
+/** Quantity editing in Home targets the same mapped defect and soiling area. */
+function matchingDefects(recorded: readonly RecordedDefect[], entry: DefectReplacement) {
+  return recorded.filter(
+    (defect): defect is IdentifiedDefect =>
+      defect.seq !== undefined &&
+      defect.inspectionSeq !== undefined &&
+      defect.inspectionType === entry.inspectionType &&
+      defect.areaId === entry.areaId &&
+      defect.subAreaId === entry.subAreaId &&
+      defect.familyId === entry.familyId &&
+      defect.defectId === entry.defectId &&
+      defect.soilingAreaId === entry.soilingAreaId,
+  );
+}
+
+export function sumDefectQty(recorded: readonly RecordedDefect[]): number {
+  return recorded.reduce((sum, defect) => sum + (defect.qty ?? 1), 0);
+}
+
+export function findingQty(recorded: readonly RecordedDefect[], entry: DefectReplacement): number {
+  return sumDefectQty(matchingDefects(recorded, entry));
+}
+
+/**
+ * Qty Defect is the number of findings. `ENTERED`: increases stay on the selected pair. `TAPPED` (ADR-029, one
+ * defect per inspection): each added finding is a new completed pair of the row's inspection type with that defect,
+ * up to `findingQtyMax`, and not while an inspection is active.
+ */
+export function setFindingQty(
+  state: SessionState,
+  defectSeq: number,
+  qty: number,
+  po?: PoQuantities,
+): SessionEventPayload[] | null {
+  if (!Number.isSafeInteger(qty) || qty < 0) return null;
+  const selected = state.recorded.find((defect) => defect.seq === defectSeq);
+  if (selected?.inspectionSeq === undefined) return null;
+  const matching = matchingDefects(state.recorded, selected);
+  const current = sumDefectQty(matching);
+  const change = qty - current;
+  if (change === 0) return null;
+  if (change < 0) return removeFindingQty(matching.reverse(), -change);
+  if (state.mode !== 'TAPPED') {
+    return [resizeFinding(defectSeq, selected, (selected.qty ?? 1) + change)];
+  }
+  const max = po ? findingQtyMax(state, defectSeq, po) : null;
+  if (max === null || qty > max) return null;
+  const { areaId, subAreaId, familyId, defectId, inspectionType, soilingAreaId } = selected;
+  const start = startInspection(state, inspectionType)!;
+  const defect: SessionEventPayload = {
+    type: 'DEFECT',
+    areaId,
+    subAreaId,
+    familyId,
+    defectId,
+    ...(soilingAreaId ? { soilingAreaId } : {}),
+  };
+  const events: SessionEventPayload[] = [];
+  for (let added = 0; added < change; added += 1) events.push(start, defect, { type: 'END' });
+  return events;
+}
+
+/**
+ * The highest QTY DEFECT the edit dialog accepts for a finding (ADR-029): `TAPPED` adds pairs, so at most the
+ * pairs still free under the PO's maximum, and none while an inspection is active; `null` (no maximum) in
+ * `ENTERED`.
+ */
+export function findingQtyMax(
+  state: SessionState,
+  defectSeq: number,
+  po: PoQuantities,
+): number | null {
+  if (state.mode !== 'TAPPED') return null;
+  const selected = state.recorded.find((defect) => defect.seq === defectSeq);
+  if (!selected) return null;
+  const current = findingQty(state.recorded, selected);
+  return state.active ? current : defectQtyMax(state, po, current);
+}
+
+function resizeFinding(
+  defectSeq: number,
+  entry: DefectReplacement,
+  qty: number,
+): SessionEventPayload {
+  const { areaId, subAreaId, familyId, defectId, inspectionType, soilingAreaId } = entry;
+  // Release cd66ce5 recognizes CORRECT_DEFECT when replaying sessions after a rollback.
+  return {
+    type: 'CORRECT_DEFECT',
+    defectSeq,
+    replacement: {
+      areaId,
+      subAreaId,
+      familyId,
+      defectId,
+      inspectionType,
+      ...(soilingAreaId ? { soilingAreaId } : {}),
+    },
+    qty,
+  };
+}
+
+function removeFindingQty(newestFirst: readonly IdentifiedDefect[], qty: number) {
+  const events: SessionEventPayload[] = [];
+  for (const defect of newestFirst) {
+    const current = defect.qty ?? 1;
+    if (qty < current) {
+      events.push(resizeFinding(defect.seq, defect, current - qty));
+      break;
+    }
+    events.push({ type: 'CORRECT_DEFECT', defectSeq: defect.seq, replacement: null });
+    qty -= current;
+    if (qty === 0) break;
+  }
+  return events;
+}
+
+export function defectQty(state: SessionState, entry: DefectReplacement): number {
+  const matching = matchingDefects(state.recorded, entry);
+  return entry.inspectionType === 'REWORK'
+    ? new Set(matching.map((defect) => defect.inspectionSeq)).size
+    : sumDefectQty(matching);
+}
+
+export function defectQtyMax(state: SessionState, po: PoQuantities, current: number): number {
+  return current + Math.max(0, (po.partial?.qty ?? po.orderQty) - tappedPairs(state));
+}
+
+/**
+ * Build one atomic correction. Extra units are completed pairs with the selected finding. Reductions take
+ * the most recent units first: a finding for B-GRADE, or the whole pair for REWORK.
+ */
+export function setDefectQty(
+  state: SessionState,
+  entry: DefectReplacement,
+  qty: number,
+  po: PoQuantities,
+): SessionEventPayload[] | null {
+  if (state.active || !Number.isSafeInteger(qty) || qty < 0) return null;
+  const current = defectQty(state, entry);
+  if (qty === current || qty > defectQtyMax(state, po, current)) return null;
+
+  if (qty < current) {
+    const matching = matchingDefects(state.recorded, entry).reverse();
+    const removeCount = current - qty;
+    if (entry.inspectionType === 'B-GRADE') return removeFindingQty(matching, removeCount);
+    const pairs = new Set(
+      [...new Set(matching.map((defect) => defect.inspectionSeq))].slice(0, removeCount),
+    );
+    const removed = state.recorded.filter(
+      (defect) => defect.inspectionSeq !== undefined && pairs.has(defect.inspectionSeq),
+    );
+    return removed.map((defect) => ({
+      type: 'CORRECT_DEFECT',
+      defectSeq: defect.seq!,
+      replacement: null,
+    }));
+  }
+
+  const { inspectionType, ...finding } = entry;
+  const start = startInspection(state, inspectionType)!;
+  const events: SessionEventPayload[] = [];
+  for (let added = current; added < qty; added += 1) {
+    events.push(start, { type: 'DEFECT', ...finding }, { type: 'END' });
+  }
+  return events;
 }
 
 /**
@@ -282,6 +478,17 @@ export function setReworkApproved(
  * log) is ignored, so it can never block the session.
  */
 export function applyEvent(state: SessionState, event: SessionEvent): SessionState {
+  const next = foldEvent(state, event);
+  // `ended` lives only as long as UNDO can reopen it (ADR-029).
+  if (next.ended && next.undo !== 'DEFECT_END') {
+    const rest: SessionState = { ...next };
+    delete rest.ended;
+    return rest;
+  }
+  return next;
+}
+
+function foldEvent(state: SessionState, event: SessionEvent): SessionState {
   const { counts, active } = state;
   switch (event.type) {
     case 'START_REWORK':
@@ -291,7 +498,7 @@ export function applyEvent(state: SessionState, event: SessionEvent): SessionSta
       return {
         ...state,
         counts: addStarted(counts, type, 1),
-        active: { type, startedAt: event.at, defects: [] },
+        active: { type, startedAt: event.at, startedSeq: event.seq, defects: [] },
         noDefectRun: [],
         undo: 'INSPECTION',
       };
@@ -329,7 +536,19 @@ export function applyEvent(state: SessionState, event: SessionEvent): SessionSta
         ...(soilingAreaId ? { soilingAreaId } : {}),
         inspectionType: active.type,
         at: event.at,
+        seq: event.seq,
+        inspectionSeq: active.startedSeq,
       };
+      if (event.end) {
+        // ADR-029: the PSI lv.2 defect tap ends its inspection; UNDO may reopen it.
+        return {
+          ...state,
+          active: null,
+          ended: { ...active, defects: [...active.defects, defect] },
+          recorded: [...state.recorded, defect],
+          undo: 'DEFECT_END',
+        };
+      }
       return {
         ...state,
         active: { ...active, defects: [...active.defects, defect] },
@@ -337,6 +556,21 @@ export function applyEvent(state: SessionState, event: SessionEvent): SessionSta
         undo: 'DEFECT',
       };
     }
+    case 'CORRECT_DEFECT':
+      if (event.qty !== undefined && (!Number.isSafeInteger(event.qty) || event.qty < 1))
+        return state;
+      {
+        const corrected = applyDefectCorrection(
+          state,
+          event.defectSeq,
+          event.replacement,
+          event.qty,
+        );
+        // A correction after an auto-ended inspection makes its reopening stale (ADR-029).
+        return state.undo === 'DEFECT_END' && corrected !== state
+          ? { ...corrected, undo: null }
+          : corrected;
+      }
     case 'END':
       if (!active) return state;
       return { ...state, active: null, undo: null };
@@ -353,6 +587,57 @@ export function applyEvent(state: SessionState, event: SessionEvent): SessionSta
   }
 }
 
+function applyDefectCorrection(
+  state: SessionState,
+  defectSeq: number,
+  replacement: DefectReplacement | null,
+  qty?: number,
+): SessionState {
+  const original = state.recorded.find((defect) => defect.seq === defectSeq);
+  if (original?.inspectionSeq === undefined) return state;
+
+  const { inspectionSeq, inspectionType } = original;
+  const type = replacement?.inspectionType ?? inspectionType;
+  const active = state.active?.startedSeq === inspectionSeq ? state.active : null;
+  const recorded = state.recorded.flatMap((defect) => {
+    if (defect.inspectionSeq !== inspectionSeq) return [defect];
+    if (defect.seq !== defectSeq) {
+      return [type === inspectionType ? defect : { ...defect, inspectionType: type }];
+    }
+    const correctedQty = qty ?? defect.qty;
+    return replacement
+      ? [
+          {
+            ...replacement,
+            at: defect.at,
+            seq: defectSeq,
+            inspectionSeq,
+            ...(correctedQty === undefined ? {} : { qty: correctedQty }),
+          },
+        ]
+      : [];
+  });
+  const remaining = recorded.filter((defect) => defect.inspectionSeq === inspectionSeq);
+  let counts = state.counts;
+  if (type !== inspectionType) {
+    counts = addStarted(addStarted(counts, inspectionType, -1), type, 1);
+  } else if (!active && remaining.length === 0) {
+    counts = addStarted(counts, inspectionType, -1);
+  }
+
+  return {
+    ...state,
+    counts,
+    recorded,
+    ...(active
+      ? {
+          active: { ...active, type, defects: remaining },
+          undo: remaining.length > 0 ? 'DEFECT' : 'INSPECTION',
+        }
+      : {}),
+  };
+}
+
 /**
  * FR-08: the last defect of the active inspection; with none, the inspection itself; after NO DEFECT (`TAPPED`),
  * one step per UNDO back through the latest NO DEFECT run (10 Nov 2026, ADR-023): a tap gives back one pair, a
@@ -364,11 +649,28 @@ function applyUndo(state: SessionState): SessionState {
   switch (state.undo) {
     case 'DEFECT': {
       if (!active) return state;
+      const last = active.defects.at(-1);
+      if (last?.seq !== undefined && last.qty !== undefined && last.qty > 1) {
+        return applyDefectCorrection(state, last.seq, last, last.qty - 1);
+      }
       const defects = active.defects.slice(0, -1);
       return {
         ...state,
         active: { ...active, defects },
         recorded: state.recorded.slice(0, -1),
+        undo: defects.length > 0 ? 'DEFECT' : 'INSPECTION',
+      };
+    }
+    case 'DEFECT_END': {
+      // ADR-029: remove the defect that ended the inspection and make the inspection active again.
+      const ended = state.ended;
+      const last = ended?.defects.at(-1);
+      if (active || !ended || !last) return state;
+      const defects = ended.defects.slice(0, -1);
+      return {
+        ...state,
+        active: { ...ended, defects },
+        recorded: state.recorded.filter((defect) => defect !== last && defect.seq !== last.seq),
         undo: defects.length > 0 ? 'DEFECT' : 'INSPECTION',
       };
     }
@@ -429,7 +731,7 @@ export function findingsOf(defects: readonly RecordedDefect[]): Finding[] {
     );
     const found = byKey.get(key);
     if (found) {
-      found.qty += 1;
+      found.qty += d.qty ?? 1;
     } else {
       byKey.set(key, {
         inspectionType: d.inspectionType,
@@ -438,7 +740,7 @@ export function findingsOf(defects: readonly RecordedDefect[]): Finding[] {
         familyId: d.familyId,
         defectId: d.defectId,
         ...(d.soilingAreaId === undefined ? {} : { soilingAreaId: d.soilingAreaId }),
-        qty: 1,
+        qty: d.qty ?? 1,
         firstRecordedAt: d.at,
       });
     }
@@ -677,13 +979,13 @@ export interface DefectLookup {
   defect(id: string): { classification: Classification | null } | undefined;
 }
 
-/** ALL DEFECT (FR-05, ADR-022): the full ranking, keyed by DEFECT_ID. */
+/**
+ * ALL DEFECT (FR-05, ADR-022): the full ranking, keyed by DEFECT_ID. A defect the mapping does not know (a finding
+ * recorded under a catalogue this device no longer holds) ranks without a category and shows by its id; it never
+ * stops the screen from drawing.
+ */
 export function allDefects(list: readonly Finding[], defects: DefectLookup): RankedDefect[] {
-  return rankDefects(list, (id) => {
-    const defect = defects.defect(id);
-    if (!defect) throw new Error(`Unknown defect ${id}`);
-    return defect.classification;
-  });
+  return rankDefects(list, (id) => defects.defect(id)?.classification ?? null);
 }
 
 /** One row of ALL DEFECT and of the exports' defect list: a defect, or a defect at one soiling area (ADR-027). */

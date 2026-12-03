@@ -20,7 +20,14 @@ health() {
 }
 
 switch_to() {
-  ln -sfn "$BASE/releases/$1" "$BASE/current"
+  local outgoing target="$BASE/releases/$1"
+  [ -d "$target/web/assets" ] || { echo "Release assets missing: $target" >&2; return 1; }
+  outgoing="$(readlink -f "$BASE/current")" || return 1
+  if [ "$outgoing" != "$target" ]; then
+    ln -sfnT "$outgoing" "$BASE/asset-fallback" || return 1
+    chcon -h -t httpd_sys_content_t "$BASE/asset-fallback" 2>/dev/null || true
+  fi
+  ln -sfnT "$target" "$BASE/current" || return 1
   chcon -h -t httpd_sys_content_t "$BASE/current" 2>/dev/null || true
   systemctl restart m100-api
 }
@@ -60,11 +67,10 @@ sudo -u m100 "$NODE" "$BASE/releases/$VERSION/api/dist/cli/db-migrate.js"
 
 echo "4/6 switch"
 readlink -f current > previous-release.txt
-switch_to "$VERSION"
 
 echo "5/6 health"
-if ! health; then
-  echo "Not healthy in 60 s: back to $(cat previous-release.txt)" >&2
+if ! switch_to "$VERSION" || ! health; then
+  echo "Could not start a healthy API: back to $(cat previous-release.txt)" >&2
   switch_to "$(basename "$(cat previous-release.txt)")"
   exit 1
 fi

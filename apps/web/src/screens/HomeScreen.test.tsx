@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
+  applyEvent,
   defaultMapping,
+  findings,
   formatPartial,
   type AreaMapEntry,
   type Classification,
@@ -9,10 +11,12 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../app/toast';
 import { ALL_PO_MASTER } from '../data/fixtures/pos';
+import { appendEvent, listOutboxPhotos } from '../db/repo';
 import { createDb, type Auth, type M100Db, type OutboxRow } from '../db/schema';
 import type { OutboxSender } from '../outbox/sender';
 import { OutboxSenderContext } from '../outbox/useOutboxSender';
 import { exportFile } from '../export/exportFile';
+import { sealedExport } from '../export/report';
 import { saveFile } from '../export/saveFile';
 import { PhotoDecodeError, toJpeg } from '../photos/resize';
 import { AppStoreContext, createAppStore, type AppStore, type TapCommand } from '../state/store';
@@ -83,9 +87,48 @@ function renderHome(auth: Auth = AUTH) {
 async function tap(po: string, ...commands: TapCommand[]) {
   for (const command of commands) {
     await act(async () => {
+      if (command.type === 'DEFECT' && store.getState().auth?.level === 'PSI lv.2') {
+        await olderDefect(po, command);
+        return;
+      }
       expect(await store.getState().tap(po, command)).not.toBeNull();
     });
   }
+}
+
+/**
+ * A PSI lv.2 defect tap as an app version before ADR-029 stored it: any number per inspection, ended with END
+ * INSPECTION. Such sessions stay valid and Home shows them as before (ADR-029 decision 4), so the Home figures here
+ * keep their meaning; the one-defect input of ADR-029 is covered by DefectScreen.test.tsx.
+ */
+async function olderDefect(po: string, command: Extract<TapCommand, { type: 'DEFECT' }>) {
+  const { auth, sessions } = store.getState();
+  const open = sessions[po];
+  if (!auth || !open?.state.active) throw new Error('Tap not allowed');
+  const { areaId, subAreaId, familyId, defectId } = command.entry;
+  const payload = {
+    type: 'DEFECT' as const,
+    areaId,
+    subAreaId,
+    familyId,
+    defectId,
+    ...(command.soilingAreaId ? { soilingAreaId: command.soilingAreaId } : {}),
+  };
+  const { sessionId, seq, at } = await appendEvent(
+    db,
+    auth.username,
+    open.session.id,
+    payload,
+    new Date().toISOString(),
+  );
+  // As the store folds a tap: the event is stored, the session state follows; photos stay as they are.
+  const stored = { ...payload, sessionId, seq, at };
+  store.setState((s) => ({
+    sessions: {
+      ...s.sessions,
+      [po]: { ...open, events: [...open.events, stored], state: applyEvent(open.state, stored) },
+    },
+  }));
 }
 
 const defect = (e: AreaMapEntry): TapCommand => ({ type: 'DEFECT', entry: e });
@@ -544,7 +587,7 @@ describe('photos (FR-10, doc 05 §12)', () => {
   async function withDefects(...entries: AreaMapEntry[]) {
     await store.getState().addPo(PO, null);
     await store.getState().tap(PO.po, START_REWORK);
-    for (const e of entries) await store.getState().tap(PO.po, defect(e));
+    for (const e of entries) await tap(PO.po, defect(e));
   }
 
   it('marks a row without a photo and counts the missing photos (AC-10.3)', async () => {
@@ -761,6 +804,143 @@ describe('photos (FR-10, doc 05 §12)', () => {
     expect(screen.queryByTestId('camera')).not.toBeInTheDocument();
     expect(screen.queryByTestId('gallery')).not.toBeInTheDocument();
   });
+});
+
+it('edits a selected B-GRADE finding and deletes only the targeted REWORK finding from Home', async () => {
+  const original = entry('MINOR', 'A01');
+  const replacement = entry('MAJOR', 'A01', [original]);
+  await store.getState().addPo(PO, null);
+  await tap(PO.po, START_REWORK, defect(original), END, START_BGRADE, defect(original), END);
+  await store
+    .getState()
+    .savePhoto(PO.po, original.defectId, { blob: new Blob(['photo']), sha256: 'photo-hash' });
+  renderHome();
+
+  const manage = (name: string) =>
+    fireEvent.click(screen.getByRole('button', { name: `Ubah atau hapus defect ${name}` }));
+  manage(nameOf(original));
+  const editor = () => within(screen.getByRole('dialog', { name: 'Ubah atau hapus defect' }));
+  const target = editor().getByRole('option', { name: /^2\. B-GRADE/ });
+  fireEvent.change(editor().getByLabelText('Temuan'), {
+    target: { value: target.getAttribute('value') },
+  });
+  fireEvent.change(editor().getByLabelText('Jenis inspeksi'), { target: { value: 'REWORK' } });
+  const option = editor().getByRole('option', { name: new RegExp(replacement.defectId) });
+  fireEvent.change(editor().getByLabelText('Defect'), {
+    target: { value: option.getAttribute('value') },
+  });
+  fireEvent.click(editor().getByRole('button', { name: 'SIMPAN' }));
+  await screen.findByText('Defect diperbarui.');
+  expect(store.getState().sessions[PO.po]!.state.counts).toEqual({ rework: 2, bGrade: 0 });
+  expect(await db.photos.count()).toBe(1);
+
+  manage(nameOf(original));
+  fireEvent.click(screen.getByRole('button', { name: 'HAPUS DEFECT' }));
+  const confirm = within(screen.getByRole('alertdialog', { name: 'Hapus temuan defect?' }));
+  expect(confirm.getByText(/Menghapusnya juga menghapus satu pasangan REWORK/)).toBeVisible();
+  fireEvent.click(confirm.getByRole('button', { name: 'HAPUS' }));
+  await screen.findByText('Defect dihapus.');
+  expect(defectNames()).toEqual([nameOf(replacement)]);
+  expect(stat('Qty Inspection')).toBe('1');
+  expect(await db.photos.count()).toBe(0);
+
+  const reloaded = createAppStore(db);
+  await reloaded.getState().hydrate();
+  const replayed = reloaded.getState().sessions[PO.po]!.state;
+  expect(replayed.counts).toEqual({ rework: 1, bGrade: 0 });
+  expect(replayed.recorded).toMatchObject([
+    { defectId: replacement.defectId, inspectionType: 'REWORK' },
+  ]);
+});
+
+it('adds and subtracts REWORK pairs and B-GRADE findings in Home and exports the saved amounts', async () => {
+  const rework = entry('MAJOR', 'A01');
+  const sibling = entry('MINOR', 'A01', [rework]);
+  const bGrade = entry('MINOR', 'A02');
+  const photo = { blob: new Blob(['photo']), sha256: 'photo-hash' };
+  const partial = { number: 1, qty: 5 };
+  await store.getState().addPo(PO, partial);
+  await tap(
+    PO.po,
+    START_REWORK,
+    defect(rework),
+    defect(sibling),
+    END,
+    START_BGRADE,
+    defect(bGrade),
+    defect(bGrade),
+    END,
+  );
+  await store.getState().savePhoto(PO.po, rework.defectId, photo);
+  await store.getState().savePhoto(PO.po, sibling.defectId, photo);
+  await store.getState().savePhoto(PO.po, bGrade.defectId, photo);
+  renderHome();
+
+  async function setQty(label: string, qty: string, reduce = false) {
+    fireEvent.click(screen.getByRole('button', { name: `Ubah ${label}` }));
+    const dialog = within(screen.getByRole('dialog', { name: `Ubah ${label}` }));
+    const pad = within(dialog.getByRole('group', { name: 'Jumlah defect yang dipilih' }));
+    fireEvent.click(pad.getByRole('button', { name: 'HAPUS' }));
+    fireEvent.click(pad.getByRole('button', { name: qty }));
+    fireEvent.click(dialog.getByRole('button', { name: reduce ? 'HAPUS DAN SIMPAN' : 'SIMPAN' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  }
+
+  await setQty('INSPECTION REWORK QTY', '2');
+  expect(stat('INSPECTION REWORK QTY')).toBe('2');
+  expect(stat('Qty Inspection')).toBe('3');
+  await setQty('Qty B-Grade', '4');
+  expect(stat('Qty B-Grade')).toBe('4');
+  expect(stat('Qty Inspection')).toBe('5');
+  await setQty('INSPECTION REWORK QTY', '0', true);
+  expect(stat('INSPECTION REWORK QTY')).toBe('0');
+  expect(stat('Qty Inspection')).toBe('3');
+  expect(await db.photos.count()).toBe(1);
+  await setQty('Qty B-Grade', '1', true);
+  expect(stat('Qty B-Grade')).toBe('1');
+  expect(stat('Qty Defect')).toBe('1');
+  expect(stat('Qty Inspection')).toBe('1');
+
+  const loaded = createAppStore(db);
+  await loaded.getState().hydrate();
+  const po = loaded.getState().pos.find(({ po }) => po === PO.po)!;
+  const item = await loaded.getState().submitPo(PO.po, mapping);
+  const photoBlobs = await listOutboxPhotos(db, item.submissionUuid);
+  const report = sealedExport({ po, item, mapping, photoBlobs });
+  expect(report.results).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ label: 'INSPECTION REWORK QTY', value: 0 }),
+      expect.objectContaining({ label: 'Qty B-Grade', value: 1 }),
+    ]),
+  );
+  expect(report.defects).toMatchObject([{ qty: 1, defectId: bGrade.defectId }]);
+});
+
+it('can add the first B-GRADE finding from a zero quantity and respects the partial limit', async () => {
+  await asLv1();
+  const bGrade = entry('MAJOR', 'A02');
+  await store.getState().addPo(PO, { number: 1, qty: 1 });
+  await tap(PO.po, { type: 'SET_QTY_INSPECTION', qty: 1 });
+  renderHome(LV1);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Ubah Qty B-Grade' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Ubah Qty B-Grade' }));
+  fireEvent.change(dialog.getByLabelText('Area'), { target: { value: bGrade.areaId } });
+  fireEvent.change(dialog.getByLabelText('Defect'), {
+    target: {
+      value: [bGrade.areaId, bGrade.subAreaId, bGrade.familyId, bGrade.defectId].join('|'),
+    },
+  });
+  const save = dialog.getByRole('button', { name: 'SIMPAN' });
+  fireEvent.click(dialog.getByRole('button', { name: '2' }));
+  expect(save).toBeDisabled();
+  fireEvent.click(dialog.getByRole('button', { name: 'HAPUS' }));
+  fireEvent.click(dialog.getByRole('button', { name: '1' }));
+  fireEvent.click(save);
+  await screen.findByText('Qty B-Grade diperbarui.');
+  expect(stat('Qty B-Grade')).toBe('1');
+  expect(stat('Qty Inspection')).toBe('1');
+  expect(defectNames()).toEqual([nameOf(bGrade)]);
 });
 
 describe('EXPORT PDF / EXPORT EXCEL (FR-12): files of the sealed submission', () => {
@@ -1190,7 +1370,7 @@ describe('SUBMIT PO (FR-11, doc 05 §13)', () => {
 });
 
 describe('ALL DEFECT per soiling area (ADR-027)', () => {
-  it('lists one row per defect and soiling area in the defect ranking; the rows share the one photo', async () => {
+  it('edits Qty Defect for one soiling area while keeping the other area and one shared photo', async () => {
     await store.getState().addPo(PO, null);
     render(
       <MappingContext.Provider value={soilingCatalogue}>
@@ -1229,5 +1409,50 @@ describe('ALL DEFECT per soiling area (ADR-027)', () => {
     expect(within(rows[0]!).getByRole('button', { name: 'Foto wajib' })).toBeInTheDocument();
     expect(within(rows[1]!).getByRole('button', { name: 'Foto wajib' })).toBeInTheDocument();
     expect(screen.getByText('2 foto belum ada.')).toBeInTheDocument();
+
+    // PSI lv.2 (ADR-029): QTY DEFECT adds whole pairs, so the inspection is ended first.
+    await tap(PO.po, END);
+    const editQty = async (qty: string, reducing = false) => {
+      fireEvent.click(screen.getByRole('button', { name: /^Ubah atau hapus defect .*TOE CAP$/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Ubah QTY DEFECT' }));
+      const dialog = within(screen.getByRole('dialog', { name: 'Ubah QTY DEFECT' }));
+      fireEvent.click(dialog.getByRole('button', { name: 'HAPUS' }));
+      fireEvent.click(dialog.getByRole('button', { name: qty }));
+      expect(dialog.getByText(`Total pada baris ini setelah disimpan ${qty}.`)).toBeVisible();
+      fireEvent.click(
+        dialog.getByRole('button', { name: reducing ? 'HAPUS DAN SIMPAN' : 'SIMPAN' }),
+      );
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    };
+    await editQty('4');
+    expect(stat('Qty Defect')).toBe('7');
+    // Two new REWORK pairs of one finding each.
+    expect(stat('INSPECTION REWORK QTY')).toBe('3');
+    await editQty('1', true);
+    expect(stat('Qty Defect')).toBe('4');
+    expect(stat('INSPECTION REWORK QTY')).toBe('1');
+
+    const photo = { blob: new Blob(['photo']), sha256: 'photo-hash' };
+    await act(async () => {
+      await store.getState().savePhoto(PO.po, '340.01', photo);
+      await store.getState().savePhoto(PO.po, '320.01', photo);
+    });
+    const reloaded = createAppStore(db);
+    await reloaded.getState().hydrate();
+    const session = reloaded.getState().sessions[PO.po]!;
+    expect(findings(session.state).filter(({ defectId }) => defectId === '340.01')).toEqual([
+      expect.objectContaining({ soilingAreaId: 'S06', qty: 1 }),
+      expect.objectContaining({ soilingAreaId: 'S05', qty: 1 }),
+    ]);
+
+    const po = reloaded.getState().pos.find(({ po }) => po === PO.po)!;
+    const item = await reloaded.getState().submitPo(PO.po, soilingCatalogue);
+    const photoBlobs = await listOutboxPhotos(db, item.submissionUuid);
+    const report = sealedExport({ po, item, mapping: soilingCatalogue, photoBlobs });
+    expect(report.defects.filter(({ defectId }) => defectId === '340.01')).toEqual([
+      expect.objectContaining({ soilingArea: 'VAMP', qty: 1 }),
+      expect.objectContaining({ soilingArea: 'TOE CAP', qty: 1 }),
+    ]);
+    expect(report.photos.filter(({ defectId }) => defectId === '340.01')).toHaveLength(1);
   });
 });
